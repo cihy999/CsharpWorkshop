@@ -48,6 +48,8 @@ Category: enhancement
 
 ## Implementation Decisions
 
+- 2026-12-02 最後驗收：依學生要求完成 [Ticket 06](issues/06-termination-and-cleanup.md#answer) 的驗收，標為 resolved。第六單元教材在 `course/06-termination-and-cleanup/`，程式沿用 `course/01-list-basics/YieldTutorial/`。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 07。
+
 - 2026-11-21 最後驗收：依學生要求完成 [Ticket 05](issues/05-deferred-execution.md#answer) 的驗收，標為 resolved。第五單元教材在 `course/05-deferred-execution/`，程式沿用 `course/01-list-basics/YieldTutorial/`。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 06／07。
 
 - 2026-11-21 最後驗收：依學生要求完成 [Ticket 04](issues/04-yield-suspension.md#answer) 的驗收，標為 resolved。第四單元教材在 `course/04-yield-suspension/`，程式沿用 `course/01-list-basics/YieldTutorial/`；驗收時將「迭代器不能用 return 回傳值」統一修正為「迭代器中不能出現 return 陳述式」。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 05。
