@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "workspace": "CsharpWorkshop",
+  "description": "CsharpWorkshop 專屬技能清單，與 skills-lock.json 的外部安裝紀錄分開維護。此為本地自訂格式，不由 skills CLI 讀取或更新。",
+  "maintenance": {
+    "scope": "列管本工作區自行維護、未列入 skills-lock.json 的技能；不以此清單斷言技能的原始作者或來源。",
+    "content": "技能內容以 skillPath 指向的 SKILL.md 為準；本清單不控制 Agent 的技能載入。",
+    "updates": "新增、改名或移除專屬技能時，同步維護此清單；內容變更由 Git 追蹤，不另記錄 computedHash。",
+    "externalSkills": "外部安裝技能仍由 skills-lock.json 記錄；若將其中技能改為本地獨立維護，需明確處理外部追蹤紀錄後再移入此清單。"
+  },
+  "skills": {
+    "organize-branch-commits": {
+      "skillPath": ".agents/skills/organize-branch-commits/SKILL.md",
+      "description": "依職責重整指定 Git 分支的本機 commit 歷史，保持最終 tree 與來源署名不變。"
+    },
+    "prepare-course": {
+      "skillPath": ".agents/skills/prepare-course/SKILL.md",
+      "description": "為 CsharpWorkshop 的課程 Ticket 準備教材、執行單元最後驗收，或整理正式歸檔範圍。"
+    }
+  }
+}
