@@ -1,10 +1,10 @@
 # List 與 yield 共用 Console 範例
 
-教材：[主線筆記](../yield筆記.md)，[單元 1](../yield筆記.md#unit-01)、[單元 2](../yield筆記.md#unit-02)、[單元 3](../yield筆記.md#unit-03)、[單元 4](../yield筆記.md#unit-04)、[單元 5](../yield筆記.md#unit-05)、[單元 6](../yield筆記.md#unit-06)。
+教材：[主線筆記](../yield筆記.md)，[單元 1](../yield筆記.md#unit-01)、[單元 2](../yield筆記.md#unit-02)、[單元 3](../yield筆記.md#unit-03)、[單元 4](../yield筆記.md#unit-04)、[單元 5](../yield筆記.md#unit-05)、[單元 6](../yield筆記.md#unit-06)、[單元 7](../yield筆記.md#unit-07)。
 
-開始上課：[單元 1 HTML 短課程](../lessons/0001-list-basics.html)、[單元 2 HTML 短課程](../../02-ienumerable-contract/lessons/0002-ienumerable-contract.html)、[單元 3 HTML 短課程](../../03-enumerator-protocol/lessons/0003-enumerator-protocol.html)、[單元 4 HTML 短課程](../../04-yield-suspension/lessons/0004-yield-suspension.html)、[單元 5 HTML 短課程](../../05-deferred-execution/lessons/0005-deferred-execution.html)、[單元 6 HTML 短課程](../../06-termination-and-cleanup/lessons/0006-termination-and-cleanup.html)；複習：[List 基礎速查](../reference/list-basics.html)、[IEnumerable 約定速查](../../02-ienumerable-contract/reference/ienumerable-contract.html)、[列舉器協定速查](../../03-enumerator-protocol/reference/enumerator-protocol.html)、[yield 暫停與繼續速查](../../04-yield-suspension/reference/yield-suspension.html)、[迭代器延遲執行速查](../../05-deferred-execution/reference/deferred-execution.html)、[序列結束、提前停止與清理速查](../../06-termination-and-cleanup/reference/termination-and-cleanup.html)。
+開始上課：[單元 1 HTML 短課程](../lessons/0001-list-basics.html)、[單元 2 HTML 短課程](../../02-ienumerable-contract/lessons/0002-ienumerable-contract.html)、[單元 3 HTML 短課程](../../03-enumerator-protocol/lessons/0003-enumerator-protocol.html)、[單元 4 HTML 短課程](../../04-yield-suspension/lessons/0004-yield-suspension.html)、[單元 5 HTML 短課程](../../05-deferred-execution/lessons/0005-deferred-execution.html)、[單元 6 HTML 短課程](../../06-termination-and-cleanup/lessons/0006-termination-and-cleanup.html)、[單元 7 HTML 短課程](../../07-repeated-enumeration/lessons/0007-repeated-enumeration.html)；複習：[List 基礎速查](../reference/list-basics.html)、[IEnumerable 約定速查](../../02-ienumerable-contract/reference/ienumerable-contract.html)、[列舉器協定速查](../../03-enumerator-protocol/reference/enumerator-protocol.html)、[yield 暫停與繼續速查](../../04-yield-suspension/reference/yield-suspension.html)、[迭代器延遲執行速查](../../05-deferred-execution/reference/deferred-execution.html)、[序列結束、提前停止與清理速查](../../06-termination-and-cleanup/reference/termination-and-cleanup.html)、[重複列舉與可變輸入速查](../../07-repeated-enumeration/reference/repeated-enumeration.html)。
 
-目標框架：`net10.0`。2026-10-24 確認本機 SDK 為 `10.0.402`，依可用 SDK 選用 .NET 10；未修改既有範例框架。2026-11-23 本機 SDK 為 `11.0.100`，仍以 `net10.0` 建置，並於 .NET Runtime 10.0.15 執行；目標框架未變更。無額外 NuGet 套件。
+目標框架：`net10.0`。2026-10-24 確認本機 SDK 為 `10.0.402`，依可用 SDK 選用 .NET 10；未修改既有範例框架。2026-11-23 本機 SDK 為 `11.0.100`，仍以 `net10.0` 建置，並於 .NET Runtime 10.0.15 執行；2026-12-03 重新確認相同。目標框架未變更。無額外 NuGet 套件。
 
 從 repo 根目錄執行：
 
@@ -22,11 +22,13 @@ dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/Yiel
 dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial -- 05-answer
 dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial -- 06
 dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial -- 06-answer
+dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial -- 07
+dotnet run --project .scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial -- 07-answer
 ```
 
 在本資料夾內執行時，可改用 `dotnet run -- 02` 等較短指令。
 
-省略選項時預設執行 `01`。`Program.cs` 負責選擇單元；`ListBasics.cs` 包含第一單元，`EnumerableContract.cs` 包含第二單元，`EnumeratorProtocol.cs` 包含第三單元，`YieldSuspension.cs` 包含第四單元，`DeferredExecution.cs` 包含第五單元，`TerminationAndCleanup.cs` 包含第六單元，各自附修改題參考解。後續單元沿用同一專案。
+省略選項時預設執行 `01`。`Program.cs` 負責選擇單元；`ListBasics.cs` 包含第一單元，`EnumerableContract.cs` 包含第二單元，`EnumeratorProtocol.cs` 包含第三單元，`YieldSuspension.cs` 包含第四單元，`DeferredExecution.cs` 包含第五單元，`TerminationAndCleanup.cs` 包含第六單元，`RepeatedEnumeration.cs` 包含第七單元，各自附修改題參考解。後續單元沿用同一專案。
 
 `01` 固定輸出：
 
@@ -335,4 +337,96 @@ yield return 寫法：
 [消費端] 達到消費端上限 2，執行 break
 [產生端] finally：釋放資源
 [消費端] foreach 結束
+```
+
+`07` 固定輸出：
+
+```text
+情境 1：固定輸入，同一個序列列舉兩次
+[消費端] 第 1 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 3 次計算）
+[消費端] 取得 9
+[消費端] 第 2 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 4 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 5 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 6 次計算）
+[消費端] 取得 9
+[消費端] 累計計算 6 次
+情境 2：兩次列舉之間改變輸入
+[消費端] 第 1 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 3 次計算）
+[消費端] 取得 9
+[消費端] 兩次列舉之間：numbers.Add(4)
+[消費端] 第 2 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 4 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 5 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 6 次計算）
+[消費端] 取得 9
+[產生端] 計算 4 的平方（第 7 次計算）
+[消費端] 取得 16
+[消費端] 累計計算 7 次
+情境 3：同一個序列取得兩個列舉器
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] first.MoveNext() = True，Current = 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] first.MoveNext() = True，Current = 4
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 3 次計算）
+[消費端] second.MoveNext() = True，Current = 1
+[產生端] 計算 3 的平方（第 4 次計算）
+[消費端] first.MoveNext() = True，Current = 9
+對照：列舉期間修改 List（另一種情境）
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1，在列舉期間執行 source.Add(99)
+[消費端] 要求下一個元素時擲出 InvalidOperationException
+```
+
+`07-answer` 固定輸出：
+
+```text
+[消費端] 第 1 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 3 次計算）
+[消費端] 取得 9
+練習 A：numbers.Remove(2)，再 numbers.Add(5)
+[消費端] 第 2 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 4 次計算）
+[消費端] 取得 1
+[產生端] 計算 3 的平方（第 5 次計算）
+[消費端] 取得 9
+[產生端] 計算 5 的平方（第 6 次計算）
+[消費端] 取得 25
+練習 B：numbers = new List<int> { 7 }
+[消費端] 第 3 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 7 次計算）
+[消費端] 取得 1
+[產生端] 計算 3 的平方（第 8 次計算）
+[消費端] 取得 9
+[產生端] 計算 5 的平方（第 9 次計算）
+[消費端] 取得 25
+[消費端] 累計計算 9 次
 ```

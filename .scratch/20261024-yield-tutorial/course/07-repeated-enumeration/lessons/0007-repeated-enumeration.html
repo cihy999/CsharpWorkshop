@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>07 · 為什麼再次列舉可能得到不同結果？</title><link rel="stylesheet" href="../../01-list-basics/assets/course.css"><script src="../../01-list-basics/assets/quiz.js" defer></script></head>
+<body><main>
+<header><div class="eyebrow">C# WORKSHOP / 07</div><h1>同一個序列再走一次：<br>不是重播，是重算。</h1><p>這一課只做一件事：看懂同一個 yield 序列再次列舉時，迭代器主體會從頭再跑一次，因此計算與副作用會重複，也會讀到輸入目前的內容；並把它和「列舉期間修改集合」分開。</p><p class="meta">約 12 分鐘 · .NET 10 · 教材草稿 · 來源查證 2026-12-03</p><nav><a href="#again">開始</a><a href="#predict">預測輸出</a><a href="#change">修改練習</a><a href="../reference/repeated-enumeration.html">速查表</a><a href="../../06-termination-and-cleanup/lessons/0006-termination-and-cleanup.html">上一課</a></nav></header>
+<section id="again"><h2>01 / 同一個序列，再列舉一次</h2><p>產生端 <code>Squares</code> 逐一計算平方。<code>computeCount</code> 是類別的靜態欄位，記錄主體總共算了幾次——這就是我們要觀察的<strong>副作用</strong>：</p>
+<pre><code>private static IEnumerable&lt;int&gt; Squares(List&lt;int&gt; source)
+{
+    Console.WriteLine("[產生端] 開始一次新的走訪");
+    foreach (int n in source)
+    {
+        computeCount++;
+        Console.WriteLine("[產生端] 計算 " + n + " 的平方（第 " + computeCount + " 次計算）");
+        yield return n * n;
+    }
+}</code></pre>
+<p>消費端把<strong>同一個</strong>變數 <code>fixedSquares</code> 交給 <code>PrintAll</code> 兩次（<code>PrintAll</code> 內部就是一個 <code>foreach</code>）：</p>
+<pre><code>List&lt;int&gt; fixedNumbers = new List&lt;int&gt; { 1, 2, 3 };
+IEnumerable&lt;int&gt; fixedSquares = Squares(fixedNumbers);
+PrintAll("第 1 次", fixedSquares);
+PrintAll("第 2 次", fixedSquares);</code></pre>
+<p>實測輸出（節錄第 2 次列舉）：</p>
+<pre>[消費端] 第 2 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 4 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 5 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 6 次計算）
+[消費端] 取得 9
+[消費端] 累計計算 6 次</pre>
+<p>值和第 1 次一樣是 1、4、9，但「開始一次新的走訪」又出現了，計算編號從 4 數到 6。<code>fixedSquares</code> 保存的不是算好的結果，而是「怎麼產生元素」；每個 <code>foreach</code> 都會呼叫 <code>GetEnumerator()</code> 取得新的列舉器，新的列舉器從主體開頭執行。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#understand-deferred-element-production">官方：Each new enumeration runs the iterator again</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/classes#151662-the-getenumerator-or-getasyncenumerator-method">C# 規格：GetEnumerator 方法</a></p>
+<form data-answer="b" data-feedback="每次 foreach 都取得新的列舉器，主體從開頭重新執行；值相同是因為輸入沒變，但計算與副作用都重做了一次。"><fieldset><legend>第 2 次 foreach 同一個 fixedSquares 時，Squares 的主體會？</legend><label><input type="radio" name="again" value="a">沿用上次計算結果</label><label><input type="radio" name="again" value="b">從頭重新執行一次</label><label><input type="radio" name="again" value="c">直接回傳空的序列</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="input"><h2>02 / 兩次列舉之間改變輸入</h2><p>這次在兩次列舉<strong>之間</strong>（兩個 <code>foreach</code> 都已完整結束或尚未開始時）修改輸入：</p>
+<pre><code>List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2, 3 };
+IEnumerable&lt;int&gt; squares = Squares(numbers);
+PrintAll("第 1 次", squares);
+Console.WriteLine("[消費端] 兩次列舉之間：numbers.Add(4)");
+numbers.Add(4);
+PrintAll("第 2 次", squares);</code></pre>
+<p>第 1 次取得 1、4、9；第 2 次取得 <strong>1、4、9、16</strong>，累計計算 7 次。呼叫 <code>Squares(numbers)</code> 時，迭代器保存的是引數的值——對 <code>List&lt;int&gt;</code> 來說就是「指向哪一個 List」的參考，不是內容快照。第二次列舉重新走訪同一個 List，讀到的是加入 4 之後的內容。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/classes#151661-general">C# 規格：可列舉物件保存引數值的複本</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/classes#151652-advance-the-enumerator">C# 規格：參照的物件內容可能已改變</a></p>
+<p class="callout">修改的是「那個 List 物件」才會影響序列。若只是讓呼叫端變數改指向另一個新 List（<code>numbers = new List&lt;int&gt; { 7 };</code>），迭代器手上仍是原本的參考——第 6 節的修改練習會實際驗證。</p>
+<form data-answer="a" data-feedback="迭代器保存的是同一個 List 的參考；第二次列舉重新走訪它，所以讀到加入 4 之後的四個值，兩次列舉都正常完成。"><fieldset><legend>兩次列舉之間 numbers.Add(4)，第 2 次列舉會？</legend><label><input type="radio" name="input" value="a">讀到加入後的內容</label><label><input type="radio" name="input" value="b">仍只讀原本三個值</label><label><input type="radio" name="input" value="c">擲出例外停止列舉</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="enumerators"><h2>03 / 新列舉器從頭開始，舊列舉器保留進度</h2><p>「再列舉一次」其實就是「再取得一個列舉器」。把兩個列舉器並排，就能看出進度屬於列舉器，而不是序列。<code>Advance</code> 呼叫一次 <code>MoveNext()</code>，回傳 True 時印出 <code>Current</code>：</p>
+<pre><code>IEnumerable&lt;int&gt; shared = Squares(new List&lt;int&gt; { 1, 2, 3 });
+using (IEnumerator&lt;int&gt; first = shared.GetEnumerator())
+{
+    Advance("first", first);
+    Advance("first", first);
+
+    using (IEnumerator&lt;int&gt; second = shared.GetEnumerator())
+    {
+        Advance("second", second);
+    }
+
+    Advance("first", first);
+}</code></pre>
+<p>實測輸出：</p>
+<pre>[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] first.MoveNext() = True，Current = 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] first.MoveNext() = True，Current = 4
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 3 次計算）
+[消費端] second.MoveNext() = True，Current = 1
+[產生端] 計算 3 的平方（第 4 次計算）
+[消費端] first.MoveNext() = True，Current = 9</pre>
+<table><thead><tr><th>動作</th><th>從哪裡開始</th></tr></thead><tbody><tr><td>在<strong>同一個</strong>列舉器上繼續 <code>MoveNext()</code></td><td>接著上次暫停處往下（<code>first</code> 給出 9）</td></tr><tr><td>再取得一個列舉器（含再寫一次 <code>foreach</code>）</td><td>從主體開頭重新執行（<code>second</code> 給出 1）</td></tr><tr><td>對迭代器的列舉器呼叫 <code>Reset()</code></td><td>不支援，擲出 <code>NotSupportedException</code>；要從頭只能取得新的列舉器</td></tr></tbody></table>
+<p>兩個列舉器各有自己的暫停位置，互不影響；只有靜態欄位 <code>computeCount</code> 是共用的，所以計算編號連續數到 4。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/classes#151651-general">C# 規格：列舉器物件與 Reset</a></p>
+<form data-answer="c" data-feedback="second 是新取得的列舉器，從主體開頭執行，所以第一次 MoveNext() 後 Current 是 1；first 的進度不會被它沿用。"><fieldset><legend>first 停在 Current = 4 時另取 second，second 第一次 MoveNext() 後的 Current 是？</legend><label><input type="radio" name="enum" value="a">接著給出 9</label><label><input type="radio" name="enum" value="b">停在原本 4</label><label><input type="radio" name="enum" value="c">重新給出 1</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="during"><h2>04 / 另一種情境：列舉期間修改 List</h2><p>前面的修改都發生在兩次列舉<strong>之間</strong>。下面是不同的情況：<code>foreach</code> 還在進行，就修改正被走訪的 List。</p>
+<pre><code>List&lt;int&gt; source = new List&lt;int&gt; { 1, 2, 3 };
+try
+{
+    foreach (int value in Squares(source))
+    {
+        Console.WriteLine("[消費端] 取得 " + value + "，在列舉期間執行 source.Add(99)");
+        source.Add(99);
+    }
+}
+catch (InvalidOperationException)
+{
+    Console.WriteLine("[消費端] 要求下一個元素時擲出 InvalidOperationException");
+}</code></pre>
+<p>實測輸出：</p>
+<pre>[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1，在列舉期間執行 source.Add(99)
+[消費端] 要求下一個元素時擲出 InvalidOperationException</pre>
+<p>只取得 1，沒有 4、9，也沒有 9801。<code>Squares</code> 內部的 <code>foreach</code> 正在使用 List 的列舉器；List 被修改後，這個列舉器就失效，下一次 <code>MoveNext()</code> 擲出例外。這是<strong>錯誤</strong>，不是「再列舉一次得到另一組結果」。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1.getenumerator?view=net-10.0">官方：List&lt;T&gt;.GetEnumerator 備註</a></p>
+<table><thead><tr><th>修改時機</th><th>結果</th></tr></thead><tbody><tr><td>兩次列舉<strong>之間</strong></td><td>兩次都正常完成；第二次讀到修改後的內容</td></tr><tr><td>列舉<strong>期間</strong>（<code>List&lt;T&gt;</code>）</td><td>正在使用的列舉器失效，下一次 <code>MoveNext()</code> 擲出 <code>InvalidOperationException</code></td></tr></tbody></table>
+<p class="callout">別推廣到所有 <code>IEnumerable&lt;T&gt;</code>：介面只約定能取得列舉器，沒有約定每次列舉都得到相同結果、成本很低或沒有副作用。擲出例外是 <code>List&lt;T&gt;</code> 文件記載的行為；<code>IEnumerator&lt;T&gt;</code> 的通用說明是「行為未定義」。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.ienumerator-1?view=net-10.0#remarks">官方：IEnumerator&lt;T&gt; 備註</a> · <a href="https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1851">官方：CA1851 多次列舉的成本與副作用</a></p>
+</section>
+<section id="predict"><h2>05 / 預測兩次輸出與計算次數</h2><p>下面是較短的 <code>Doubles</code>（為了閱讀，省略 <code>Program</code> 類別外框；<code>calls</code> 是靜態欄位）。先寫下全部輸出，再按核對。</p>
+<pre><code>static int calls = 0;
+
+static IEnumerable&lt;int&gt; Doubles(List&lt;int&gt; source)
+{
+    foreach (int n in source)
+    {
+        calls++;
+        yield return n * 2;
+    }
+}
+
+List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2 };
+IEnumerable&lt;int&gt; doubles = Doubles(numbers);
+Console.WriteLine("calls=" + calls);
+
+foreach (int x in doubles)
+{
+    Console.WriteLine("A" + x);
+}
+
+numbers.Add(3);
+
+foreach (int x in doubles)
+{
+    Console.WriteLine("B" + x);
+}
+
+Console.WriteLine("calls=" + calls);</code></pre>
+<form data-expected="calls=0 A2 A4 B2 B4 B6 calls=5" data-feedback="呼叫 Doubles 時主體還沒跑，所以先印 calls=0；第一次列舉算 2 次，加入 3 之後第二次列舉從頭重算 3 次，總共 5 次。"><label for="prediction">依序輸入每一行輸出（可分行寫，或用空格、逗號分隔；大小寫不拘）。</label><textarea id="prediction" spellcheck="false"></textarea><button type="submit">核對預測</button><p role="status" class="feedback"></p></form>
+<noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+<details><summary>預測題解答與原因</summary><pre>calls=0
+A2
+A4
+B2
+B4
+B6
+calls=5</pre><p>第一行是單元 5 的延遲執行：呼叫 <code>Doubles(numbers)</code> 只建立序列，主體一行都沒跑，<code>calls</code> 還是 0。第一個 <code>foreach</code> 走訪 1、2，印出 <code>A2</code>、<code>A4</code>，<code>calls</code> 變成 2。<code>numbers.Add(3)</code> 發生在兩次列舉之間，第二個 <code>foreach</code> 取得新的列舉器、從頭走訪同一個 List，這時已有 1、2、3，所以印出 <code>B2</code>、<code>B4</code>、<code>B6</code>，又算了 3 次，最後 <code>calls=5</code>。這段程式於 2026-12-03 以 .NET 10 在暫存專案實測。</p></details>
+<h3>執行真正的 C# 範例</h3><p>在 <code>.scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial</code> 資料夾的終端機執行：</p><pre><code>dotnet run -- 07</code></pre><p>完整示範依序執行情境 1～3 與列舉期間修改的對照。請特別比對情境 1 的兩次列舉：消費端取得的值完全相同，那麼哪幾行能證明主體真的又跑了一次？<a href="../../01-list-basics/YieldTutorial/README.md">完整輸出與 repo 根目錄執行指令</a></p>
+</section>
+<section id="change"><h2>06 / 修改列舉之間的輸入</h2><p>目標：沿用 <code>RepeatedEnumeration.cs</code> 的 <code>Squares</code> 與 <code>PrintAll</code>，分辨「修改 List 物件」與「讓變數改指向另一個 List」。</p><ol><li>在 <code>RepeatedEnumeration.cs</code> 新增 <code>RunExercise()</code>：把 <code>computeCount</code> 歸零，建立 <code>List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2, 3 };</code> 與 <code>IEnumerable&lt;int&gt; squares = Squares(numbers);</code>，呼叫 <code>PrintAll("第 1 次", squares);</code>。</li><li>練習 A：印出 <code>"練習 A：numbers.Remove(2)，再 numbers.Add(5)"</code>，執行 <code>numbers.Remove(2);</code> 與 <code>numbers.Add(5);</code>，再呼叫 <code>PrintAll("第 2 次", squares);</code>。</li><li>練習 B：印出 <code>"練習 B：numbers = new List&lt;int&gt; { 7 }"</code>，執行 <code>numbers = new List&lt;int&gt; { 7 };</code>，再呼叫 <code>PrintAll("第 3 次", squares);</code>。</li><li>最後印出 <code>"[消費端] 累計計算 " + computeCount + " 次"</code>。要執行時，可暫時在 <code>Program.cs</code> 加一個選項（例如 <code>07-exercise</code>），練習後再還原。</li></ol><p>先預測：第 2 次與第 3 次列舉各取得哪些值？「開始一次新的走訪」一共出現幾次？累計計算幾次？</p>
+<details><summary>修改題參考解</summary><pre><code>public static void RunExerciseAnswer()
+{
+    computeCount = 0;
+    List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2, 3 };
+    IEnumerable&lt;int&gt; squares = Squares(numbers);
+    PrintAll("第 1 次", squares);
+
+    Console.WriteLine("練習 A：numbers.Remove(2)，再 numbers.Add(5)");
+    numbers.Remove(2);
+    numbers.Add(5);
+    PrintAll("第 2 次", squares);
+
+    Console.WriteLine("練習 B：numbers = new List&lt;int&gt; { 7 }");
+    numbers = new List&lt;int&gt; { 7 };
+    PrintAll("第 3 次", squares);
+
+    Console.WriteLine("[消費端] 累計計算 " + computeCount + " 次");
+}</code></pre><p>實測輸出：</p><pre>[消費端] 第 1 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 1 次計算）
+[消費端] 取得 1
+[產生端] 計算 2 的平方（第 2 次計算）
+[消費端] 取得 4
+[產生端] 計算 3 的平方（第 3 次計算）
+[消費端] 取得 9
+練習 A：numbers.Remove(2)，再 numbers.Add(5)
+[消費端] 第 2 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 4 次計算）
+[消費端] 取得 1
+[產生端] 計算 3 的平方（第 5 次計算）
+[消費端] 取得 9
+[產生端] 計算 5 的平方（第 6 次計算）
+[消費端] 取得 25
+練習 B：numbers = new List&lt;int&gt; { 7 }
+[消費端] 第 3 次列舉
+[產生端] 開始一次新的走訪
+[產生端] 計算 1 的平方（第 7 次計算）
+[消費端] 取得 1
+[產生端] 計算 3 的平方（第 8 次計算）
+[消費端] 取得 9
+[產生端] 計算 5 的平方（第 9 次計算）
+[消費端] 取得 25
+[消費端] 累計計算 9 次</pre><p>練習 A 修改的是 <code>squares</code> 保存的那個 List 物件，第 2 次列舉讀到 1、3、5，得到 1、9、25。練習 B 只是讓區域變數 <code>numbers</code> 改指向新 List；<code>Squares(numbers)</code> 被呼叫時保存的是當時的參考，原本的 List 沒被修改，所以第 3 次仍得到 1、9、25，不會出現 49。「開始一次新的走訪」共 3 次，累計計算 9 次。專案另附獨立解答：<code>dotnet run -- 07-answer</code>。</p></details>
+<h3>合上教材，用自己的話說</h3><p>回答兩題。你可以把解釋貼回聊天，我會依你的說法補充。</p><ol><li>為什麼同一個 <code>squares</code> 變數第二次 <code>foreach</code> 時，會再印出「開始一次新的走訪」並重新計算？這和在同一個列舉器上繼續呼叫 <code>MoveNext()</code> 有什麼不同？</li><li>第 2 節在兩次列舉之間 <code>numbers.Add(4)</code>，第 4 節在 <code>foreach</code> 期間 <code>source.Add(99)</code>，結果各是什麼？為什麼不能用後者說明「再次列舉會得到不同結果」？能不能由本課推論「所有 <code>IEnumerable&lt;T&gt;</code> 都能重複列舉並得到相同結果」？</li></ol>
+<details><summary>解釋題判準</summary><p>能說出四點即可：第一，序列變數保存的是迭代器的可列舉物件與當初傳入的引數，不是算好的結果；每次 <code>foreach</code> 都呼叫 <code>GetEnumerator()</code> 取得新的列舉器，主體從開頭執行，所以計算重做、副作用再次發生。第二，進度屬於列舉器：在同一個列舉器上繼續 <code>MoveNext()</code> 會接著暫停處往下；再次取得列舉器（包含再寫一次 <code>foreach</code>）會從頭開始，不沿用上次的進度，迭代器的列舉器也不支援 <code>Reset()</code>。第三，兩次列舉之間修改同一個 List，兩次列舉都正常完成，只是第二次讀到新內容；列舉期間修改 List，正在使用的 List 列舉器失效，下一次 <code>MoveNext()</code> 擲出 <code>InvalidOperationException</code>，得到的是例外而不是另一組結果。第四，不能推廣：本課只驗證這個迭代器與 <code>List&lt;T&gt;</code>；<code>IEnumerable&lt;T&gt;</code> 只約定能取得列舉器，沒有約定每次結果相同、成本低或沒有副作用，需要穩定快照時應保存成集合（單元 8）。</p></details>
+<p class="callout">稍後或隔天，看著本頁第 5 節的 <code>Doubles</code>，在紙上推演：若把 <code>numbers.Add(3);</code> 移到第一個 <code>foreach</code> <strong>之前</strong>，輸出會是什麼？若改成放在第一個 <code>foreach</code> 的迴圈<strong>裡面</strong>呢？先寫答案，再對照<a href="../reference/repeated-enumeration.html#timing">速查表的「修改時機」</a>。</p>
+</section>
+<footer><p>主要閱讀：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#understand-deferred-element-production">Microsoft Learn：Iterators — Understand deferred element production</a>，以及緊接著的 <a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#choose-an-iterator-or-collection">Choose an iterator or collection</a>。前者說明每次新的列舉都會再執行迭代器，後者說明何時該改回傳完成的集合。</p><p>邊界：保存結果、<code>ToList()</code> 與重複使用的取捨在單元 8。本課不涵蓋 LINQ 查詢重複列舉的細節、多執行緒同時列舉，也不依賴編譯器產生的狀態機欄位。</p><nav><a href="../reference/repeated-enumeration.html">重複列舉速查</a><a href="../../01-list-basics/yield筆記.md#unit-07">完整 Markdown 草稿</a><a href="../../06-termination-and-cleanup/lessons/0006-termination-and-cleanup.html">上一課：結束與清理</a></nav><p>任何一行不清楚，都可以回聊天問我。此頁的練習只顯示當下回饋，重新整理即清除。</p></footer>
+</main></body></html>
