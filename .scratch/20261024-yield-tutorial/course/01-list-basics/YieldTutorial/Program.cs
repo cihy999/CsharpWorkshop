@@ -51,8 +51,14 @@ namespace YieldTutorial
                 case "07-answer":
                     RepeatedEnumeration.RunExerciseAnswer();
                     break;
+                case "08":
+                    YieldOrList.Run();
+                    break;
+                case "08-answer":
+                    YieldOrList.RunExerciseAnswer();
+                    break;
                 default:
-                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer、04、04-answer、05、05-answer、06、06-answer、07、07-answer");
+                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer、04、04-answer、05、05-answer、06、06-answer、07、07-answer、08、08-answer");
                     Environment.ExitCode = 1;
                     break;
             }

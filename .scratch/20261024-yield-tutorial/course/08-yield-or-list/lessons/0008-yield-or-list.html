@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>08 · 何時選 yield，何時保存成 List？</title><link rel="stylesheet" href="../../01-list-basics/assets/course.css"><script src="../../01-list-basics/assets/quiz.js" defer></script></head>
+<body><main>
+<header><div class="eyebrow">C# WORKSHOP / 08</div><h1>逐項提供還是先存起來：<br>看怎麼用，不猜誰更快。</h1><p>這一課只做一件事：用同一個小型整數需求，比較 <code>yield</code>、先建立 <code>List&lt;int&gt;</code> 與 <code>ToList()</code> 保存結果的計算次數，依「只取部分」或「重複使用固定結果」做出選擇。</p><p class="meta">約 12 分鐘 · .NET 10 · 教材草稿 · 來源查證 2026-12-05</p><nav><a href="#partial">開始</a><a href="#predict">預測輸出</a><a href="#change">修改練習</a><a href="../reference/yield-or-list.html">速查表</a><a href="../../07-repeated-enumeration/lessons/0007-repeated-enumeration.html">上一課</a></nav></header>
+<section id="partial"><h2>01 / 只取第 1 項：逐項提供 vs 先建 List</h2><p>同一個需求——「把輸入清單的每個整數乘以 10」——有兩種產生端寫法。兩邊都用靜態欄位 <code>computeCount</code> 記錄實際算了幾次：</p>
+<pre><code>private static IEnumerable&lt;int&gt; MultiplyByTenYield(List&lt;int&gt; source)
+{
+    Console.WriteLine("[產生端] yield：開始一次新的走訪");
+    foreach (int n in source)
+    {
+        computeCount++;
+        Console.WriteLine("[產生端] yield：計算 " + n + " * 10（第 " + computeCount + " 次計算）");
+        yield return n * 10;
+    }
+}
+
+private static List&lt;int&gt; MultiplyByTenList(List&lt;int&gt; source)
+{
+    Console.WriteLine("[產生端] List：建立結果清單並一次算完");
+    List&lt;int&gt; results = new List&lt;int&gt;();
+    foreach (int n in source)
+    {
+        computeCount++;
+        Console.WriteLine("[產生端] List：計算 " + n + " * 10（第 " + computeCount + " 次計算）");
+        results.Add(n * 10);
+    }
+    return results;
+}</code></pre>
+<p>輸入為 <code>{ 1, 2, 3, 4 }</code>，但消費端拿到第 1 個元素就 <code>break</code>。比較實測結果：</p>
+<pre>版本 A：yield 逐項提供
+[產生端] yield：開始一次新的走訪
+[產生端] yield：計算 1 * 10（第 1 次計算）
+[消費端] 取得 10，提前 break
+[消費端] 累計計算 1 次
+版本 B：先建立 List 再回傳
+[產生端] List：建立結果清單並一次算完
+[產生端] List：計算 1 * 10（第 1 次計算）
+[產生端] List：計算 2 * 10（第 2 次計算）
+[產生端] List：計算 3 * 10（第 3 次計算）
+[產生端] List：計算 4 * 10（第 4 次計算）
+[消費端] 取得 10，提前 break
+[消費端] 累計計算 4 次</pre>
+<p>只取第 1 項時，<code>yield</code> 算完第 1 個就暫停，消費端 <code>break</code> 後剩下的 2、3、4 根本不計算；先建立 <code>List&lt;int&gt;</code> 則在呼叫方法當下就把全部 4 個算完並存進清單。當消費端常只取前面幾項，或不想為全部結果先建立暫存清單時，<code>yield</code> 能省下未消費部分的計算與結果集合空間。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#choose-an-iterator-or-collection">官方：Choose an iterator or collection</a></p>
+<form data-answer="c" data-feedback="yield 逐項產出，取完第 1 項就 break，後面 3 項不會計算；先建清單或先 ToList() 都會把全部 4 項先算完。"><fieldset><legend>從 4 個元素中只取第 1 個就 break，哪種寫法的計算次數較少？</legend><label><input type="radio" name="partial" value="a">先建好完整清單再取</label><label><input type="radio" name="partial" value="b">先轉成清單再取一項</label><label><input type="radio" name="partial" value="c">用迭代器取完就停下</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="tolist"><h2>02 / 完整走訪兩次：直接重跑 vs 先 ToList()</h2><p>換成另一種使用方式：消費端需要把全部結果走訪<strong>兩次</strong>。版本 A 直接對同一個 <code>yield</code> 序列 <code>foreach</code> 兩次；版本 B 先呼叫 <code>ToList()</code>（來自 <code>System.Linq</code>）：</p>
+<pre><code>// 版本 A：同一個 yield 序列走訪兩次
+IEnumerable&lt;int&gt; yieldTwice = MultiplyByTenYield(source);
+PrintAll("第 1 次列舉", yieldTwice);
+PrintAll("第 2 次列舉", yieldTwice);
+
+// 版本 B：先 ToList() 保存結果，再走訪兩次
+List&lt;int&gt; saved = MultiplyByTenYield(source).ToList();
+Console.WriteLine("[消費端] ToList() 完成，已保存 " + saved.Count + " 個結果，目前累計計算 " + computeCount + " 次");
+PrintAll("第 1 次列舉", saved);
+PrintAll("第 2 次列舉", saved);</code></pre>
+<p>版本 B 實測輸出：</p>
+<pre>[產生端] yield：開始一次新的走訪
+[產生端] yield：計算 1 * 10（第 1 次計算）
+[產生端] yield：計算 2 * 10（第 2 次計算）
+[產生端] yield：計算 3 * 10（第 3 次計算）
+[產生端] yield：計算 4 * 10（第 4 次計算）
+[消費端] ToList() 完成，已保存 4 個結果，目前累計計算 4 次
+[消費端] 第 1 次列舉
+[消費端] 取得 10
+[消費端] 取得 20
+[消費端] 取得 30
+[消費端] 取得 40
+[消費端] 第 2 次列舉
+[消費端] 取得 10
+[消費端] 取得 20
+[消費端] 取得 30
+[消費端] 取得 40
+[消費端] 累計計算 4 次</pre>
+<table><thead><tr><th>情境（來源 4 個元素）</th><th>直接用 <code>yield</code></th><th>先建 <code>List&lt;int&gt;</code></th><th><code>yield</code> + <code>ToList()</code></th></tr></thead><tbody><tr><td>只取第 1 個元素就 <code>break</code></td><td>計算 <strong>1 次</strong></td><td>計算 4 次</td><td>計算 4 次（<code>ToList()</code> 先耗盡序列）</td></tr><tr><td>完整走訪兩次</td><td>計算 8 次（重跑主體）</td><td>計算 <strong>4 次</strong></td><td>計算 <strong>4 次</strong>（在 <code>ToList()</code> 時一次算完）</td></tr><tr><td>用索引 <code>[0]</code> 或 <code>Count</code></td><td>介面未提供，需走訪</td><td>直接可用</td><td>直接可用</td></tr></tbody></table>
+<p><code>ToList()</code> 會<strong>立即消費整條序列</strong>，把產出的元素放進一個新的 <code>List&lt;T&gt;</code>。之後兩次 <code>foreach</code> 都是在走訪這份已保存的清單，不再進入迭代器，因此計算次數從 8 次降為 4 次。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.tolist?view=net-10.0">官方：Enumerable.ToList 立即求值</a> · <a href="https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1851">官方：CA1851 避免多次列舉 IEnumerable</a></p>
+<form data-answer="b" data-feedback="ToList() 立即走訪一次迭代器並把結果存進 List；之後兩次 foreach 都只讀取這份清單，不再重新執行迭代器。"><fieldset><legend>對同一個 yield 序列呼叫 ToList() 之後，再走訪兩次會發生什麼事？</legend><label><input type="radio" name="tolist" value="a">每次走訪都重算一次</label><label><input type="radio" name="tolist" value="b">只算一次後重用清單</label><label><input type="radio" name="tolist" value="c">完全不執行任何計算</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="boundaries"><h2>03 / 結果保存的範圍與成本前提</h2><p>再看比較 3：呼叫 <code>ToList()</code> 保存結果後，修改來源清單 <code>mutableSource.Add(4)</code>：</p>
+<pre><code>List&lt;int&gt; mutableSource = new List&lt;int&gt; { 1, 2, 3 };
+List&lt;int&gt; snapshot = MultiplyByTenYield(mutableSource).ToList();
+Console.WriteLine("[消費端] 來源執行 mutableSource.Add(4)");
+mutableSource.Add(4);
+PrintAll("走訪已保存的 snapshot", snapshot);</code></pre>
+<p><code>snapshot</code> 印出 10、20、30，累計計算維持 3 次。因為 <code>ToList()</code> 在 <code>Add(4)</code> 之前就已經跑完迭代器，並把產出的三個整數存進新的 <code>List&lt;int&gt;</code>。</p>
+<p class="callout"><strong>別把「保存輸出元素」誤當成通用深拷貝：</strong>本例產出的是整數（<code>int</code>，值型別），新清單保存了這些整數值。但如果序列產出的是<strong>參考型別物件</strong>，<code>ToList()</code>（或 <code>new List&lt;T&gt;(sequence)</code>）只會把「指向那些物件的參考」複製進新清單，並不會替每個物件做深層複製；若物件本身的屬性後來被改動，透過新清單讀到的仍是同一個物件的最新屬性。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1.-ctor?view=net-10.0">官方：List&lt;T&gt;(IEnumerable&lt;T&gt;) 複製元素</a></p>
+<p class="callout"><strong>不要說「<code>yield</code> 零配置」或「<code>yield</code> 一定更快」：</strong>呼叫回傳 <code>IEnumerable&lt;T&gt;</code> 的迭代器方法仍會配置可列舉／列舉器物件；而且 <code>IEnumerable&lt;T&gt;</code> 本身不是結果快取，被多次列舉時會重算。兩者的取捨取決於<strong>消費方式</strong>（只取部分 vs 全部重複用）、<strong>是否需要穩定結果與索引</strong>，以及實際情境的計算與記憶體成本，不應只憑一句規則或微小計時數字下普遍結論。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/classes#151661-general">C# 規格：可列舉物件</a></p>
+<form data-answer="a" data-feedback="List&lt;T&gt; 只複製序列產出的元素；當元素是參考型別時，複製的是指向原本物件的參考，不是深層複製的新物件。"><fieldset><legend>把元素是物件參考的序列呼叫 ToList()，新清單保存的是什麼？</legend><label><input type="radio" name="copy" value="a">指向原本物件的參考</label><label><input type="radio" name="copy" value="b">深層複製的新物件群</label><label><input type="radio" name="copy" value="c">尚未執行的迭代邏輯</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="predict"><h2>04 / 預測 ToList() 與計算次數</h2><p>下面是較短的 <code>AddOne</code>（為了閱讀，省略 <code>Program</code> 類別外框；<code>calls</code> 是靜態欄位）。先寫下全部輸出，再按核對。</p>
+<pre><code>static int calls = 0;
+
+static IEnumerable&lt;int&gt; AddOne(List&lt;int&gt; source)
+{
+    foreach (int n in source)
+    {
+        calls++;
+        yield return n + 1;
+    }
+}
+
+List&lt;int&gt; nums = new List&lt;int&gt; { 1, 2, 3 };
+IEnumerable&lt;int&gt; seq = AddOne(nums);
+Console.WriteLine("A=" + calls);
+
+List&lt;int&gt; saved = seq.ToList();
+Console.WriteLine("B=" + calls);
+
+nums.Add(4);
+
+foreach (int x in saved)
+{
+    Console.WriteLine("S" + x);
+}
+Console.WriteLine("C=" + calls);</code></pre>
+<form data-expected="A=0 B=3 S2 S3 S4 C=3" data-feedback="呼叫 AddOne 時尚未執行（A=0）；ToList() 立即消費 3 個元素並存進 saved（B=3）；之後 nums.Add(4) 不影響 saved，走訪 saved 也不再重算（S2、S3、S4、C=3）。"><label for="prediction">依序輸入每一行輸出（可分行寫，或用空格、逗號分隔；大小寫不拘）。</label><textarea id="prediction" spellcheck="false"></textarea><button type="submit">核對預測</button><p role="status" class="feedback"></p></form>
+<noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+<details><summary>預測題解答與原因</summary><pre>A=0
+B=3
+S2
+S3
+S4
+C=3</pre><p>呼叫 <code>AddOne(nums)</code> 還不會執行主體，所以 <code>A=0</code>。呼叫 <code>seq.ToList()</code> 會立刻把 <code>seq</code> 從頭走到尾，計算 3 次並把 <code>2、3、4</code> 存進 <code>saved</code>，因此 <code>B=3</code>。接著 <code>nums.Add(4)</code> 修改的是原本的輸入清單，不影響已保存的整數清單 <code>saved</code>；最後的 <code>foreach</code> 走訪的是 <code>saved</code>，不再進入 <code>AddOne</code>，所以印出 <code>S2</code>、<code>S3</code>、<code>S4</code>，<code>calls</code> 維持 <code>C=3</code>。這段程式於 2026-12-05 以 .NET 10 在暫存專案實測。</p></details>
+<h3>執行真正的 C# 範例</h3><p>在 <code>.scratch/20261024-yield-tutorial/course/01-list-basics/YieldTutorial</code> 資料夾的終端機執行：</p><pre><code>dotnet run -- 08</code></pre><p>完整示範依序執行比較 1（只取第 1 項）、比較 2（完整走訪兩次）與比較 3（<code>ToList()</code> 後修改來源）。請對照各段末尾的累計計算次數。<a href="../../01-list-basics/YieldTutorial/README.md">完整輸出與 repo 根目錄執行指令</a></p>
+</section>
+<section id="change"><h2>05 / 修改練習：把重複列舉改成先保存結果</h2><p>假設原本消費端把 <code>MultiplyByTenYield(numbers)</code> 存成 <code>IEnumerable&lt;int&gt; sequence</code>，先 <code>foreach</code> 算總和、中間發生 <code>numbers.Add(4)</code>，再 <code>foreach</code> 印出所有元素——這會算 7 次，而且兩次看到的結果不一致。</p><p>目標：在 <code>YieldOrList.cs</code> 新增 <code>RunExercise()</code>，把消費方式改成先保存結果：</p><ol><li>把 <code>computeCount</code> 歸零，建立 <code>List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2, 3 };</code>。</li><li>呼叫 <code>MultiplyByTenYield(numbers).ToList()</code>，存進 <code>List&lt;int&gt; saved</code>，並印出 <code>"[消費端] 已保存 " + saved.Count + " 個結果，第 1 個是 " + saved[0]</code>。</li><li>用 <code>foreach</code> 加總 <code>saved</code> 並印出 <code>"[消費端] 總和 = " + sum</code>。</li><li>印出 <code>"[消費端] 兩次使用之間：numbers.Add(4)"</code> 並執行 <code>numbers.Add(4);</code>。</li><li>呼叫 <code>PrintAll("第 2 次使用 saved", saved);</code>，最後印出 <code>"[消費端] 累計計算 " + computeCount + " 次"</code>。要執行時，可暫時在 <code>Program.cs</code> 加一個選項（例如 <code>08-exercise</code>），練習後再還原。</li></ol><p>先預測：總和是多少？第 2 次使用會不會出現 40？累計計算幾次？</p>
+<details><summary>修改題參考解</summary><pre><code>public static void RunExerciseAnswer()
+{
+    computeCount = 0;
+    List&lt;int&gt; numbers = new List&lt;int&gt; { 1, 2, 3 };
+
+    // 原本直接把 yield 序列走訪兩次；改為先用 ToList() 保存結果
+    List&lt;int&gt; saved = MultiplyByTenYield(numbers).ToList();
+    Console.WriteLine("[消費端] 已保存 " + saved.Count + " 個結果，第 1 個是 " + saved[0]);
+
+    int sum = 0;
+    foreach (int value in saved)
+    {
+        sum += value;
+    }
+    Console.WriteLine("[消費端] 總和 = " + sum);
+
+    Console.WriteLine("[消費端] 兩次使用之間：numbers.Add(4)");
+    numbers.Add(4);
+
+    PrintAll("第 2 次使用 saved", saved);
+    Console.WriteLine("[消費端] 累計計算 " + computeCount + " 次");
+}</code></pre><p>實測輸出：</p><pre>[產生端] yield：開始一次新的走訪
+[產生端] yield：計算 1 * 10（第 1 次計算）
+[產生端] yield：計算 2 * 10（第 2 次計算）
+[產生端] yield：計算 3 * 10（第 3 次計算）
+[消費端] 已保存 3 個結果，第 1 個是 10
+[消費端] 總和 = 60
+[消費端] 兩次使用之間：numbers.Add(4)
+[消費端] 第 2 次使用 saved
+[消費端] 取得 10
+[消費端] 取得 20
+[消費端] 取得 30
+[消費端] 累計計算 3 次</pre><p><code>ToList()</code> 在第一次消費前就把 10、20、30 算完並存進 <code>saved</code>，因此能直接讀 <code>saved.Count</code> 與 <code>saved[0]</code>，加總得到 60，來源新增 4 之後再走訪 <code>saved</code> 依然是 10、20、30，累計計算維持 3 次。專案另附獨立解答：<code>dotnet run -- 08-answer</code>。</p></details>
+<h3>合上教材，用自己的話說</h3><p>回答三題。你可以把解釋貼回聊天，我會依你的說法補充。</p><ol><li>這兩種需求各適合哪一種寫法，為什麼？(a) 從候選清單逐項檢查，找到第一個符合條件就停下；(b) 需要先取得總數、讀取第 1 筆，再把同一份固定結果完整走訪兩次。</li><li>呼叫 <code>ToList()</code> 的當下實際發生了什麼事？為什麼說 <code>IEnumerable&lt;T&gt;</code> 不是結果快取，也不能宣稱 <code>yield</code> 零配置或必定更快？</li><li>如果序列產出的元素是某個可變物件（參考型別），呼叫 <code>ToList()</code> 之後改動其中一個物件的屬性，清單裡看到的值會不會變？為什麼？</li></ol>
+<details><summary>解釋題判準</summary><p>能說出四點即可：第一，只取部分結果（找到第一個就停）適合 <code>yield</code>，因為只計算到停下為止，不必先算完或建立完整結果集合；需要 <code>Count</code>、索引存取或多次使用同一份固定結果，適合直接建立 <code>List&lt;T&gt;</code>，或在消費端先用 <code>ToList()</code> 保存。第二，<code>ToList()</code> 會立即消費整條序列並建立新的 <code>List&lt;T&gt;</code>，把產出的元素存進去；之後走訪的是清單而不是重跑迭代器。第三，<code>IEnumerable&lt;T&gt;</code> 不保存結果、不是快取；呼叫迭代器仍會配置物件，不是零配置，也不是永遠更快，取捨看消費方式、是否重用與實際成本。第四，<code>List&lt;T&gt;</code> 保存的是產出的元素本身：值型別（如 <code>int</code>）保存值，參考型別只複製指向原物件的參考，不是深層複製，因此改動原物件屬性時清單裡讀到的仍是同一個物件。</p></details>
+<p class="callout">稍後或隔天，回看第 4 節的 <code>AddOne</code>，如果把 <code>nums.Add(4);</code> 移到 <code>seq.ToList();</code> <strong>之前</strong>，<code>B</code>、<code>S...</code> 與 <code>C</code> 會變成什麼？先在紙上寫下答案，再對照<a href="../reference/yield-or-list.html#decision">速查表的「選擇對照」</a>。</p>
+</section>
+<footer><p>主要閱讀：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#choose-an-iterator-or-collection">Microsoft Learn：Iterators — Choose an iterator or collection</a>，以及 <a href="https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.tolist?view=net-10.0">Enumerable.ToList 官方說明</a>。</p><p>邊界：完整回合事實案例與 <code>List</code>／<code>yield</code> 版本對照在單元 9。本課不製作效能基準專案，也不涵蓋深拷貝實作或 LINQ 各運算子的內部最佳化。</p><nav><a href="../reference/yield-or-list.html">yield 與 List 取捨速查</a><a href="../../01-list-basics/yield筆記.md#unit-08">完整 Markdown 草稿</a><a href="../../07-repeated-enumeration/lessons/0007-repeated-enumeration.html">上一課：重複列舉</a></nav><p>任何一行不清楚，都可以回聊天問我。此頁的練習只顯示當下回饋，重新整理即清除。</p></footer>
+</main></body></html>

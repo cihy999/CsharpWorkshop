@@ -1,6 +1,6 @@
 # 08: 何時選 yield，何時保存成 List？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 對同一小型需求比較逐項提供、先建立 List 及 ToList 保存結果，讓讀者說明部分消費與重複使用時的差異。
@@ -47,3 +47,24 @@ Blocked by: 06, 07
 ## Comments
 
 - 2026-10-24：依學生確認的九張 Ticket 拆分與阻擋關係發布；尚未開始教材實作。
+- 2026-12-05：阻擋項目 Ticket 06、07 均已 resolved；依學生要求準備第八單元，狀態設為 `claimed`。教材已備妥並完成製作檢查，尚未進行最後驗收，Ticket 維持進行中。
+
+## 製作紀錄
+
+- 主線教材：[單元 8：何時選 yield，何時保存成 List？](../course/01-list-basics/yield筆記.md#unit-08)，接在單元 7 之後、原有回合事實筆記之前；單元 7 結尾補上往單元 8 的連結，開頭導覽與狀態說明同步更新。
+- HTML 短課程：[0008-yield-or-list.html](../course/08-yield-or-list/lessons/0008-yield-or-list.html)；速查頁：[yield-or-list.html](../course/08-yield-or-list/reference/yield-or-list.html)。樣式與互動元件復用 `course/01-list-basics/assets/`，未修改共用元件；單元目錄另有 [MISSION](../course/08-yield-or-list/MISSION.md)、[NOTES](../course/08-yield-or-list/NOTES.md)、[RESOURCES](../course/08-yield-or-list/RESOURCES.md)。第七課導覽列（首尾）補上「下一課」。
+- 示範程式：共用專案 [YieldTutorial](../course/01-list-basics/YieldTutorial/README.md) 新增 `YieldOrList.cs`，入口選項 `08`、`08-answer`；未另建專案，預設入口仍為 `01`。
+- 示範設計：針對同一小型整數需求「將來源清單的每個整數乘以 10」，提供 `MultiplyByTenYield(List<int> source)` 與 `MultiplyByTenList(List<int> source)`，以靜態欄位 `computeCount` 比較計算次數。比較 1（只取第 1 項就 `break`）：`yield` 算 1 次、先建 `List<int>` 算 4 次；比較 2（完整走訪兩次）：直接對同一個 `yield` 序列走訪兩次算 8 次、先 `.ToList()` 保存再走訪兩次算 4 次（計算全發生在 `ToList()` 當下）；比較 3（`ToList()` 保存整數結果後修改來源 `mutableSource.Add(4)`）：走訪 `snapshot` 仍為 10、20、30，累計計算 3 次。
+- 技術邊界：明確說明 `ToList()` 會立即消費序列並建立結果 `List<T>`；不將 `IEnumerable<T>` 視為結果快取，不宣稱 `yield` 零配置或必定更快，不以微小計時數字下普遍結論；明確區分保存輸出元素（本例為值型別 `int`）與深層複製來源物件（元素若是參考型別，`List<T>` 只複製參考，非通用深拷貝保證）。
+- 練習：HTML 預測題以較短的 `AddOne` 實測 `A=0 B=3 S2 S3 S4 C=3`（於系統 TEMP 臨時專案以 `net10.0` 實測並刪除臨時目錄）；修改題將原本重複走訪 `MultiplyByTenYield(numbers)` 的消費端改為先呼叫 `.ToList()` 保存結果並讀取 `saved.Count` 與 `saved[0]`，參考解以 `08-answer` 執行（總和 60、第 2 次使用維持 10、20、30、累計計算 3 次）；解釋題附四點判準。
+- 官方查證（2026-12-05，Microsoft Learn 當前版本，範例以 `net10.0` 驗證）：Iterators（`#choose-an-iterator-or-collection`）、`Enumerable.ToList<TSource>`、`List<T>(IEnumerable<T>)` 建構函式、CA1851、C# 規格 `15.16.6.1 Enumerable objects — General`；來源與用途列於 [RESOURCES](../course/08-yield-or-list/RESOURCES.md)。
+- `teach` 參照指紋（`SKILL.md`、`MISSION-FORMAT.md`、`RESOURCES-FORMAT.md`）於 2026-12-05 核對，皆與相容性基準一致。
+
+### 製作檢查結果（2026-12-05）
+
+- 建置：`dotnet build --no-restore --disable-build-servers` 成功，0 警告、0 錯誤（SDK 11.0.100、`net10.0`）。
+- 執行：從 repo 根目錄執行預設入口、`01`、`08`、`08-answer`，並在專案目錄執行 `08`；預設入口與 `01` 輸出相同，根目錄與專案目錄執行 `08` 輸出一致，`08` 與 `08-answer` 輸出與專案 README 及主線筆記的固定輸出區塊逐字比對一致；未知選項 `08-exercise` 以結束碼 1 結束，stderr 列出 16 個可用選項（不含練習選項）。
+- 程式邏輯互動檢查：以 Node.js 載入 `0008-yield-or-list.html` 與實際 `course/01-list-basics/assets/quiz.js` 驗證 19 個情境（三題選擇題未作答與各選項共 12 個；預測題空白、換行、空格、大小寫與中英文標點混寫、少一行、值錯誤、順序錯誤共 7 個），回饋全部正確；HTML 中三個 `<details>` 皆無 `open` 屬性（預設收合）；三題選擇題選項均為 9 字，正解位置錯開為 `c`、`b`、`a`。
+- 本機連結與錨點：以檔案系統檢查 9 份新增／修改文件，單元 8 相關本機連結（含 CSS／JS 引用）與 35 個錨點目標全部存在。
+- 索引與個人筆記：根目錄 `README.md` 未加入暫存課程；`notes/note-*.md` 未變動；正式歸檔仍由 [Ticket 10](10-publish-course.md) 處理。
+- 尚未驗證：真實瀏覽器渲染互動測試與視覺排版檢查（含 1024px／480px 視窗水平溢出與列印版面；沙盒環境無法啟動 Headless Edge），以及外部 Microsoft Learn 錨點 `id` 的直接網頁抓取查驗。
