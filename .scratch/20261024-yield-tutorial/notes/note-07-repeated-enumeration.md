@@ -94,11 +94,15 @@ numbers 指向新的 List<int> { 7 }，但是 squares 紀錄的是上一個 List
 
 問題1：為什麼同一個 squares 變數第二次 foreach 時，會再印出「開始一次新的走訪」並重新計算？這和在同一個列舉器上繼續呼叫 `MoveNext()` 有什麼不同？
 
-答：因為第二次 foreach 時，拿取了新的列舉器(Enumerator)、呼叫新的列舉器 `MoveNext()`，所以從頭開始執行。兩個列舉器的進度是各自獨立紀錄，不會互相影響。
+答：因為第二次 foreach 時，拿取了新的列舉器(Enumerator)、呼叫新的列舉器 `MoveNext()`，所以會從頭開始執行。兩個列舉器的進度是各自獨立紀錄，不會互相影響。
+
+> 精確來說，squares 變數保存的是可列舉物件與當初的引數，而不是算好的結果，所以重新執行會重做計算與副作用；對比之下，在同一個列舉器上繼續 MoveNext() 會接著上次 yield return 暫停處往下走，而新列舉器不會沿用舊進度（且迭代器的列舉器不支援 Reset()）。
 
 問題2：第 2 節在兩次列舉之間 numbers.Add(4)，第 4 節在 foreach 期間 source.Add(99)，結果各是什麼？為什麼不能用後者說明「再次列舉會得到不同結果」？能不能由本課推論「所有 `IEnumerable<T>` 都能重複列舉並得到相同結果」？
 
-答：兩次列舉之間 numbers.Add(4)，第 2 次列舉會讀到加入後的內容。但 foreach 期間 source.Add(99) 只會得到例外(InvalidOperationException)。`IEnumerable<T>` 重複列舉的結果是否相同，取決於本身紀錄的位置，若計算中有用到 static 變數，則可能會得到不同結果。
+答：兩次列舉之間 numbers.Add(4)，第 2 次列舉會讀到加入後的內容。但 foreach 期間 source.Add(99) 只會得到例外(InvalidOperationException)。不能推論所有 `IEnumerable<T>` 都能重複列舉並得到相同結果。
+
+> IEnumerable<T> 介面只約定「能取得列舉器」，不保證可重複列舉、不保證每次結果相同、也不保證沒有副作用。除了 static 變數與外部可變 List<T>，像時間／亂數、資料庫查詢，或只能讀一次的串流來源，都可能讓第二次列舉結果不同甚至失敗。
 
 ## 補充：列舉期間不修改迭代器內容，是必要的安全措施？
 
