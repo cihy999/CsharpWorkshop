@@ -48,6 +48,8 @@ Category: enhancement
 
 ## Implementation Decisions
 
+- 2026-12-05 最後驗收：依學生要求完成 [Ticket 07](issues/07-repeated-enumeration.md#answer) 的驗收，標為 resolved。第七單元教材在 `course/07-repeated-enumeration/`，程式沿用 `course/01-list-basics/YieldTutorial/`。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 08。
+
 - 2026-12-02 最後驗收：依學生要求完成 [Ticket 06](issues/06-termination-and-cleanup.md#answer) 的驗收，標為 resolved。第六單元教材在 `course/06-termination-and-cleanup/`，程式沿用 `course/01-list-basics/YieldTutorial/`。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 07。
 
 - 2026-11-21 最後驗收：依學生要求完成 [Ticket 05](issues/05-deferred-execution.md#answer) 的驗收，標為 resolved。第五單元教材在 `course/05-deferred-execution/`，程式沿用 `course/01-list-basics/YieldTutorial/`。正式歸檔由 Ticket 10 追蹤，本次尚未開始 Ticket 06／07。

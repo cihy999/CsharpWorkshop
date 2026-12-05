@@ -1,6 +1,6 @@
 # yield 學習地圖
 
-目前階段：完整地圖與九張課程 Ticket 拆分皆已確認；[教材 spec](spec.md) 已發布。Ticket 01 已完成最後驗收（resolved）；Ticket 02 已完成最後驗收（resolved）；Ticket 03 已完成最後驗收（resolved）；Ticket 04 已完成最後驗收（resolved）；Ticket 05 已完成最後驗收（resolved）；Ticket 06 已完成最後驗收（resolved）。課程內容先集中在本暫存工作區，整套正式歸檔另由 Ticket 10 追蹤。
+目前階段：完整地圖與九張課程 Ticket 拆分皆已確認；[教材 spec](spec.md) 已發布。Ticket 01 已完成最後驗收（resolved）；Ticket 02 已完成最後驗收（resolved）；Ticket 03 已完成最後驗收（resolved）；Ticket 04 已完成最後驗收（resolved）；Ticket 05 已完成最後驗收（resolved）；Ticket 06 已完成最後驗收（resolved）；Ticket 07 已完成最後驗收（resolved）。課程內容先集中在本暫存工作區，整套正式歸檔另由 Ticket 10 追蹤。
 
 ## Notes
 
@@ -8,6 +8,8 @@
 - 地圖描述教材的概念與相依關係，不記錄個人學習進度。
 
 ## Decisions-so-far
+
+2026-12-05 第七單元結案：[Ticket 07 最後驗收](issues/07-repeated-enumeration.md#answer) 全部通過並標為 resolved。共用專案建置成功；`07`、`07-answer` 與預設入口的輸出與專案 README 逐字一致，互動、視覺、本機連結與外部錨點沿用製作檢查結果，主線筆記開頭狀態同步更新。教材保留於暫存目錄，正式歸檔由 Ticket 10 追蹤；未開始 Ticket 08。
 
 2026-12-02 第六單元結案：[Ticket 06 最後驗收](issues/06-termination-and-cleanup.md#answer) 全部通過並標為 resolved。共用專案建置成功；`06`、`06-answer` 與預設入口的輸出與專案 README 逐字一致，互動、視覺、本機連結與外部錨點沿用製作檢查結果，主線筆記開頭狀態同步更新。教材保留於暫存目錄，正式歸檔由 Ticket 10 追蹤；未開始 Ticket 07。
 
