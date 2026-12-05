@@ -22,6 +22,18 @@ first 停在 Current = 4 時另取 second，second 第一次 MoveNext() 後的 C
 
 ### 05 / 預測兩次輸出與計算次數
 
+答：
+
+```text
+calls=0
+A2
+A4
+B2
+B4
+B6
+calls=5
+```
+
 ### 06 / 修改列舉之間的輸入
 
 第一次：
