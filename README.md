@@ -23,18 +23,16 @@ CsharpWorkshop/
 │   │   ├── collections/       # 陣列、集合、列舉器與迭代
 │   │   └── design/            # 設計原則與設計模式
 │   └── agents/                # Agent 工作流程參考文件
-├── samples/                   # 聚焦概念的可執行範例
-│   ├── csharp/
-│   ├── collections/
-│   └── design/
-└── projects/                  # 結合多個概念的整合範例
-    └── P03_Interface/         # 介面、Provider、動態載入與 WinForms
+└── samples/                   # 可執行範例（依主要概念選領域）
+    ├── csharp/
+    ├── collections/
+    └── design/
 ```
 
 ### 分類與維護規則
 
 - 文章依主要主題放入 `docs/topics/<領域>/`；跨主題內容只保留一份，由索引提供其他入口。以知識名稱分類，不以教材章節或學習階段建立主目錄。
-- 聚焦概念的範例放入 `samples/<領域>/`；整合多個概念的情境放入 `projects/`。多專案 solution 連同相依專案整組保存。
+- 範例一律放入 `samples/<領域>/`，依主要概念選領域；多專案 solution 連同相依專案整組保存。
 - 新增或搬移內容時，同步維護本頁索引、相對連結與專案參照。文章與對應範例透過索引配對；沒有對應範例時明確標示。
 - 現有筆記維持原文；內容拆分、合併、技術修訂與框架升級另行處理。既有題目與作答保留在原文章內，不據此建立學習進度。
 - 未來新增文章使用主題名稱作為檔名，提供概念說明、範例、限制、相關概念與來源；適用版本、驗證日期屬於內容資訊。
@@ -55,7 +53,7 @@ CsharpWorkshop/
 | 方法、參數傳遞、ref／out／in、多載 | [方法](<docs/topics/csharp/C%23筆記 - ch04 - 方法.md>) | [方法範例](samples/csharp/Ch04_Method/) |
 | 類別 class、屬性、建構函式、存取權限 | [物件與類別](<docs/topics/csharp/C%23筆記 - ch06 - 物件與類別.md>) | [類別範例](samples/csharp/Ch06_Class/) |
 | 繼承、多型、抽象類別 | [繼承、多型、介面](<docs/topics/csharp/C%23筆記 - ch07 - 繼承、多型、介面.md>) | [繼承範例](samples/csharp/Ch07_Inherit/) |
-| 介面 Interface、明確介面實作、Provider | [Interface](<docs/topics/csharp/C%23筆記 - Interface.md>) | [Provider 整合範例](projects/P03_Interface/) |
+| 介面 Interface、明確介面實作、Provider | [Interface](<docs/topics/csharp/C%23筆記 - Interface.md>) | [Provider 範例](samples/csharp/P03_Interface/) |
 | 委派 Delegates、Lambda、Func、Predicate | [Delegates](<docs/topics/csharp/C%23筆記 - Delegates.md>) | [委派範例](samples/csharp/P02_Delegate/) |
 | 事件 Events、訂閱與退訂、EventHandler | [Events](<docs/topics/csharp/C%23筆記 - Events.md>) | [事件與觀察者比較範例](samples/csharp/P03_Events/) |
 | 擴充方法 Extension Methods | [Extension Methods](<docs/topics/csharp/C%23筆記 - Extension Methods.md>) | 尚無獨立專案 |
@@ -92,7 +90,7 @@ CsharpWorkshop/
 | record、init、with | [Events 文章的補充說明](<docs/topics/csharp/C%23筆記 - Events.md>)、[in + readonly struct 的 record 附錄](<docs/topics/csharp/C%23 最佳實踐：in + readonly struct.md>) |
 | 委派、事件與觀察者如何表達通知？ | [Events 的逐步範例](<docs/topics/csharp/C%23筆記 - Events.md>)、[比較程式](samples/csharp/P03_Events/) |
 | 委派與策略模式有哪些關聯？ | [Delegates](<docs/topics/csharp/C%23筆記 - Delegates.md>)、[策略模式](<docs/topics/design/C%23筆記 - 策略模式.md>) |
-| 明確介面實作、反射與動態載入 DLL | [Interface](<docs/topics/csharp/C%23筆記 - Interface.md>)、[Provider 整合範例](projects/P03_Interface/) |
+| 明確介面實作、反射與動態載入 DLL | [Interface](<docs/topics/csharp/C%23筆記 - Interface.md>)、[Provider 範例](samples/csharp/P03_Interface/) |
 | int?、?.、??、null! | [nullable](<docs/topics/csharp/C%23筆記 - nullable.md>) |
 | IEnumerable／IEnumerator 與 yield | [列舉器與集合](<docs/topics/collections/C%23筆記 - 列舉器與集合.md>)、[yield](docs/topics/collections/yield筆記.md) |
 
@@ -120,16 +118,16 @@ dotnet build samples/csharp/P03_Events/P03_Events.sln
 dotnet run --project samples/csharp/P03_Events/EventsPractice/EventsPractice.csproj
 ```
 
-建置介面整合範例：
+建置介面 Provider 範例：
 
 ```powershell
-dotnet build projects/P03_Interface/P03_Interface.sln
+dotnet build samples/csharp/P03_Interface/P03_Interface.sln
 ```
 
 此 WinForms 範例的 Provider DLL 原有載入方式依賴工作目錄。建置後，從主程式的輸出目錄執行，讓 `..\..\..\libs` 指向專案內的 `libs`：
 
 ```powershell
-Push-Location projects/P03_Interface/DecodeBytes.WinForm/bin/Debug/net8.0-windows
+Push-Location samples/csharp/P03_Interface/DecodeBytes.WinForm/bin/Debug/net8.0-windows
 try {
     dotnet DecodeBytes.WinForm.dll
 }
