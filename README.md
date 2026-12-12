@@ -52,7 +52,7 @@ CsharpWorkshop/
 | 文章 | 關鍵詞 | 範例 |
 |------|--------|------|
 | [陣列](<docs/topics/collections/C%23筆記 - ch04 - 陣列.md>) | `Array`、`foreach`、排序、不規則陣列 | [陣列](samples/collections/Ch04_Array/) |
-| [列舉器與集合](<docs/topics/collections/C%23筆記 - 列舉器與集合.md>) | `IEnumerator`、集合、`Dictionary` | — |
+| [列舉器與集合](docs/topics/collections/列舉器與集合.md) | `IEnumerator`、集合、`Dictionary` | — |
 | [yield 筆記](docs/topics/collections/yield筆記.md) | `yield`、迭代器 | — |
 
 ### 設計模式
