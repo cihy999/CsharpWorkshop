@@ -1,0 +1,17 @@
+name: Check Knowledge Base
+
+on:
+  push:
+    branches: [ main, "learning/**" ]
+  pull_request:
+
+jobs:
+  check-kb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run knowledge base checks
+        shell: pwsh
+        run: ./scripts/check-kb.ps1
