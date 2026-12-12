@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>09 · 如何整理一個回合的多項事實？</title><link rel="stylesheet" href="../../assets/course.css"><script src="../../assets/quiz.js" defer></script></head>
+<body><main>
+<header><div class="eyebrow">C# WORKSHOP / 09</div><h1>回到回合事實案例：<br>最小型別、條件順序與兩種寫法。</h1><p>這一課把前八課全部串起來：用不依賴外部遊戲專案的最小型別重建回合事實案例，對照同條件的 <code>yield</code> 與 <code>List&lt;int&gt;</code> 寫法，練習預測輸出順序、加入新規則，並依需求解釋取捨。</p><p class="meta">約 15 分鐘 · .NET 10 · 教材草稿 · 來源查證 2026-12-10</p><nav><a href="#model">開始</a><a href="#predict">預測輸出</a><a href="#change">修改練習</a><a href="../reference/round-facts-integration.html">速查表</a><a href="../../08-yield-or-list/lessons/0008-yield-or-list.html">上一課</a></nav></header>
+<section id="model"><h2>01 / 最小回合資料與規則順序</h2><p>原始筆記只有片段，缺少型別定義與外部常數。為了讓程式獨立編譯與驗證，先定義三個最小元件：勝負列舉 <code>BattleResult</code>（<code>Draw</code>、<code>Win</code>、<code>Lose</code>）、事實常數 <code>QuestVariableDefines</code>，以及回合資料 <code>FightingRoomBattleRoundData</code>。</p>
+<p>有效輸入規則由建構函式直接把關：<code>MaxHp &gt; 0</code>，且 <code>0 &lt;= CurrentHp &lt;= MaxHp</code>。每筆有效回合依固定順序檢查三段條件：</p>
+<ol><li><strong>勝負判斷</strong>（互斥）：<code>Lose</code> 產出 <code>RoundFactSelfLose (101)</code>；<code>Win</code> 產出 <code>RoundFactSelfWin (102)</code>，若同時 <code>CurrentHp == MaxHp</code>，緊接著產出 <code>RoundFactSelfPerfect (103)</code>；<code>Draw</code> 則不產出勝負事實。</li><li><strong>對手場外</strong>（獨立條件）：若 <code>OpponentRingOut</code> 為 <code>true</code>，產出 <code>RoundFactOpponentRingOut (104)</code>。</li></ol>
+<pre><code>private static IEnumerable&lt;int&gt; EnumerateRoundFacts(FightingRoomBattleRoundData round)
+{
+    if (round.Result == BattleResult.Lose)
+    {
+        yield return QuestVariableDefines.RoundFactSelfLose;
+    }
+    else if (round.Result == BattleResult.Win)
+    {
+        yield return QuestVariableDefines.RoundFactSelfWin;
+        if (round.CurrentHp == round.MaxHp)
+        {
+            yield return QuestVariableDefines.RoundFactSelfPerfect;
+        }
+    }
+
+    if (round.OpponentRingOut)
+    {
+        yield return QuestVariableDefines.RoundFactOpponentRingOut;
+    }
+}</code></pre>
+<p>如果所有條件都不成立（例如平手且對手未場外），迭代器會直接走到方法結尾而沒有執行任何 <code>yield return</code>，自然形成 <strong>0 個元素</strong>的空序列，<code>foreach</code> 迴圈本體執行 0 次。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/yield">官方：yield 陳述式</a></p>
+<form data-answer="b" data-feedback="平手且未場外時，所有 if 條件都不成立，迭代器走到結尾產生空序列，foreach 迴圈本體執行 0 次並直接結束。"><fieldset><legend>當玩家平手、血量 50/100 且對手未場外時，EnumerateRoundFacts 會讓 foreach 執行幾次？</legend><label><input type="radio" name="zero" value="a">執行一次並交出零值</label><label><input type="radio" name="zero" value="b">零次且直接結束迴圈</label><label><input type="radio" name="zero" value="c">擲出空序列例外錯誤</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="compare"><h2>02 / 同條件的 List 與 yield 版本對照</h2><p>把完全相同的規則與檢查順序改寫成先建立 <code>List&lt;int&gt;</code> 再回傳：</p>
+<pre><code>private static List&lt;int&gt; CollectRoundFacts(FightingRoomBattleRoundData round)
+{
+    List&lt;int&gt; facts = new List&lt;int&gt;();
+
+    if (round.Result == BattleResult.Lose)
+    {
+        facts.Add(QuestVariableDefines.RoundFactSelfLose);
+    }
+    else if (round.Result == BattleResult.Win)
+    {
+        facts.Add(QuestVariableDefines.RoundFactSelfWin);
+        if (round.CurrentHp == round.MaxHp)
+        {
+            facts.Add(QuestVariableDefines.RoundFactSelfPerfect);
+        }
+    }
+
+    if (round.OpponentRingOut)
+    {
+        facts.Add(QuestVariableDefines.RoundFactOpponentRingOut);
+    }
+
+    return facts;
+}</code></pre>
+<p>對四組固定資料（0、1、2、3 個事實）完整列舉兩版本，並以 <code>SequenceEqual</code> 逐項比對順序與值，實測結果如下：</p>
+<pre>案例 1（0 個事實）：平手且未場外
+  yield 版本：（無事實）
+  List  版本：（無事實）
+  兩版本值序列相同：True
+案例 2（1 個事實）：一般落敗
+  yield 版本：RoundFactSelfLose (101)
+  List  版本：RoundFactSelfLose (101)
+  兩版本值序列相同：True
+案例 3（2 個事實）：滿血獲勝（未場外）
+  yield 版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103)
+  List  版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103)
+  兩版本值序列相同：True
+案例 4（3 個事實，原案例情境）：滿血獲勝且對手場外
+  yield 版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103), RoundFactOpponentRingOut (104)
+  List  版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103), RoundFactOpponentRingOut (104)
+  兩版本值序列相同：True</pre>
+<p>只要規則與判斷順序一致，兩版本完整列舉出的值序列完全相同。差別在於<strong>如何產出與消費</strong>，而不是會算出不同的事實。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.sequenceequal?view=net-10.0">官方：Enumerable.SequenceEqual</a></p>
+<form data-answer="a" data-feedback="兩版本依相同順序檢查相同條件，完整列舉出的元素值與順序完全一致，SequenceEqual 會回傳 True。"><fieldset><legend>對於同一筆有效的回合資料，完整列舉 EnumerateRoundFacts 與 CollectRoundFacts 的結果有什麼關係？</legend><label><input type="radio" name="equiv" value="a">元素值與順序都相同</label><label><input type="radio" name="equiv" value="b">元素相同但順序相反</label><label><input type="radio" name="equiv" value="c">後者會多出預設零值</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="tradeoff"><h2>03 / 回到原案例：什麼時候選哪一種？</h2><p>套用第 8 課的準則，看回合事實的消費端怎麼用：</p>
+<table><thead><tr><th>回合事實的使用情境</th><th>適合寫法</th><th>理由</th></tr></thead><tbody><tr><td>回合結束時用 <code>foreach</code> 逐一通知任務系統，只走訪一次</td><td><code>yield</code>（<code>EnumerateRoundFacts</code>）</td><td>不必先建中介清單，寫法直接表達「符合幾項就依序交出幾項」</td></tr><tr><td>只想知道「有沒有成立任何事實」或找到特定事實就 <code>break</code></td><td><code>yield</code></td><td>找到目標就停下，後面的規則不必繼續檢查</td></tr><tr><td>要先記錄日誌、讀取總數 <code>Count</code>、再交給成就與統計系統各走訪一次</td><td><code>CollectRoundFacts</code>（或消費端呼叫 <code>ToList()</code>）</td><td>一次整理成固定清單後重複讀取，避免重複執行規則判斷</td></tr></tbody></table>
+<p class="callout"><strong>保留原案例脈絡：</strong>原始筆記只展示「滿血獲勝且對手掉出場外」會產出三個事實，並提到呼叫端有一個 <code>foreach (int fact in EnumerateRoundFacts(round))</code>。現在你知道：它不需要依賴外部專案或特定行號，本質上就是「用 <code>IEnumerable&lt;int&gt;</code> 逐一提供零到多筆事實，再視消費端需求決定直接 <code>foreach</code> 或先 <code>ToList()</code>」。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators#choose-an-iterator-or-collection">官方：Choose an iterator or collection</a></p>
+<form data-answer="c" data-feedback="需要統計總數並多次讀取同一份回合事實時，直接回傳 List&lt;int&gt; 或在消費端先呼叫 ToList() 保存，能避免每次都重跑判斷邏輯。"><fieldset><legend>若消費端需要先把回合事實印進日誌、再統計總數並重複讀取兩次，哪種做法較合適？</legend><label><input type="radio" name="choice" value="a">每次讀取都重跑序列</label><label><input type="radio" name="choice" value="b">直接索引迭代器結果</label><label><input type="radio" name="choice" value="c">用清單保存後再重用</label><button type="submit">核對</button><p role="status" class="feedback"></p></fieldset></form>
+</section>
+<section id="predict"><h2>04 / 預測條件組合的事實與順序</h2><p>下面是精簡版（直接用常數數字：<code>101</code> 落敗、<code>102</code> 獲勝、<code>103</code> 滿血、<code>104</code> 對手場外；為閱讀省略 <code>Program</code> 外框）。先寫下全部輸出，再按核對。</p>
+<pre><code>enum BattleResult { Draw, Win, Lose }
+
+class RoundData
+{
+    public BattleResult Result;
+    public int CurrentHp;
+    public int MaxHp;
+    public bool OpponentRingOut;
+}
+
+static IEnumerable&lt;int&gt; EnumerateRoundFacts(RoundData round)
+{
+    if (round.Result == BattleResult.Lose)
+    {
+        yield return 101;
+    }
+    else if (round.Result == BattleResult.Win)
+    {
+        yield return 102;
+        if (round.CurrentHp == round.MaxHp)
+        {
+            yield return 103;
+        }
+    }
+
+    if (round.OpponentRingOut)
+    {
+        yield return 104;
+    }
+}
+
+RoundData a = new RoundData { Result = BattleResult.Win, CurrentHp = 100, MaxHp = 100, OpponentRingOut = true };
+foreach (int f in EnumerateRoundFacts(a))
+{
+    Console.WriteLine("A:" + f);
+}
+
+RoundData b = new RoundData { Result = BattleResult.Draw, CurrentHp = 50, MaxHp = 100, OpponentRingOut = false };
+int bCount = 0;
+foreach (int f in EnumerateRoundFacts(b))
+{
+    bCount++;
+    Console.WriteLine("B:" + f);
+}
+Console.WriteLine("B:count=" + bCount);
+
+RoundData c = new RoundData { Result = BattleResult.Win, CurrentHp = 60, MaxHp = 100, OpponentRingOut = true };
+foreach (int f in EnumerateRoundFacts(c))
+{
+    Console.WriteLine("C:" + f);
+}</code></pre>
+<form data-expected="A:102 A:103 A:104 B:count=0 C:102 C:104" data-feedback="A 滿血獲勝且對手場外，依序產出 102、103、104；B 平手且未場外，產出 0 個事實（B:count=0）；C 非滿血獲勝且對手場外，跳過 103，依序產出 102、104。"><label for="prediction">依序輸入每一行輸出（可分行寫，或用空格、逗號分隔；大小寫不拘）。</label><textarea id="prediction" spellcheck="false"></textarea><button type="submit">核對預測</button><p role="status" class="feedback"></p></form>
+<noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+<details><summary>預測題解答與原因</summary><pre>A:102
+A:103
+A:104
+B:count=0
+C:102
+C:104</pre><p>回合 <code>a</code> 符合獲勝（102）、滿血（103）與對手場外（104），依程式碼檢查順序逐一產出。回合 <code>b</code> 為平手且未場外，所有條件皆為 <code>false</code>，<code>foreach</code> 本體一次都沒執行，直接印出 <code>B:count=0</code>。回合 <code>c</code> 雖獲勝但 <code>60 != 100</code>，不會產出 <code>103</code>，最後仍檢查獨立的 <code>OpponentRingOut</code> 產出 <code>104</code>。這段程式於 2026-12-10 以 .NET 10 在暫存專案實測。</p></details>
+<h3>執行真正的 C# 範例</h3><p>在 <code>samples/collections/YieldTutorial</code> 資料夾的終端機執行：</p><pre><code>dotnet run -- 09</code></pre><p>完整示範會對四組固定資料（0、1、2、3 個事實）完整列舉 <code>yield</code> 與 <code>List&lt;int&gt;</code> 兩版本，並以 <code>SequenceEqual</code> 核對值序列相同。<a href="../../../../../samples/collections/YieldTutorial/README.md">完整輸出與 repo 根目錄執行指令</a></p>
+</section>
+<section id="change"><h2>05 / 修改練習：加入「時間到」新規則並同步兩版本</h2><p>原始筆記的註解提到還會檢查 <code>TimeUp</code>（時間到結束回合）。專案裡的 <code>FightingRoomBattleRoundData</code> 已經備妥 <code>TimeUp</code> 屬性，<code>QuestVariableDefines</code> 也已有 <code>RoundFactTimeUp = 105</code>。</p><p>目標：在 <code>RoundFactsIntegration.cs</code> 同步擴充兩個版本，加入以下明確規則：</p><ol><li>在檢查完勝負／滿血與 <code>OpponentRingOut</code> <strong>之後</strong>，若 <code>round.TimeUp</code> 為 <code>true</code>，產出 <code>QuestVariableDefines.RoundFactTimeUp</code>（獨立於勝負，平手、獲勝、落敗皆可成立）。</li><li>分別寫出加入此規則的 <code>yield</code> 版本（如 <code>EnumerateRoundFactsExercise</code>）與 <code>List&lt;int&gt;</code> 版本（如 <code>CollectRoundFactsExercise</code>）。</li><li>在 <code>RunExercise()</code> 中用 <code>CompareRound</code> 驗證三組時間到案例：平手且時間到（50/100）、滿血獲勝且時間到（100/100）、落敗且時間到（20/100）。要執行時，可暫時在 <code>Program.cs</code> 加一個選項（例如 <code>09-exercise</code>），練習後再還原。</li></ol><p>先預測：這三組案例各自會產出哪些事實、順序為何？原本 0 個事實的平手回合現在會變幾個？兩版本的 <code>SequenceEqual</code> 是否皆為 <code>True</code>？</p>
+<details><summary>修改題參考解</summary><pre><code>private static IEnumerable&lt;int&gt; EnumerateRoundFactsWithTimeUp(FightingRoomBattleRoundData round)
+{
+    if (round.Result == BattleResult.Lose)
+    {
+        yield return QuestVariableDefines.RoundFactSelfLose;
+    }
+    else if (round.Result == BattleResult.Win)
+    {
+        yield return QuestVariableDefines.RoundFactSelfWin;
+        if (round.CurrentHp == round.MaxHp)
+        {
+            yield return QuestVariableDefines.RoundFactSelfPerfect;
+        }
+    }
+
+    if (round.OpponentRingOut)
+    {
+        yield return QuestVariableDefines.RoundFactOpponentRingOut;
+    }
+
+    if (round.TimeUp)
+    {
+        yield return QuestVariableDefines.RoundFactTimeUp;
+    }
+}
+
+private static List&lt;int&gt; CollectRoundFactsWithTimeUp(FightingRoomBattleRoundData round)
+{
+    List&lt;int&gt; facts = new List&lt;int&gt;();
+
+    if (round.Result == BattleResult.Lose)
+    {
+        facts.Add(QuestVariableDefines.RoundFactSelfLose);
+    }
+    else if (round.Result == BattleResult.Win)
+    {
+        facts.Add(QuestVariableDefines.RoundFactSelfWin);
+        if (round.CurrentHp == round.MaxHp)
+        {
+            facts.Add(QuestVariableDefines.RoundFactSelfPerfect);
+        }
+    }
+
+    if (round.OpponentRingOut)
+    {
+        facts.Add(QuestVariableDefines.RoundFactOpponentRingOut);
+    }
+
+    if (round.TimeUp)
+    {
+        facts.Add(QuestVariableDefines.RoundFactTimeUp);
+    }
+
+    return facts;
+}</code></pre><p>實測輸出：</p><pre>練習案例 1（1 個事實）：平手且時間到
+  yield 版本：RoundFactTimeUp (105)
+  List  版本：RoundFactTimeUp (105)
+  兩版本值序列相同：True
+練習案例 2（3 個事實）：滿血獲勝且時間到
+  yield 版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103), RoundFactTimeUp (105)
+  List  版本：RoundFactSelfWin (102), RoundFactSelfPerfect (103), RoundFactTimeUp (105)
+  兩版本值序列相同：True
+練習案例 3（2 個事實）：落敗且時間到
+  yield 版本：RoundFactSelfLose (101), RoundFactTimeUp (105)
+  List  版本：RoundFactSelfLose (101), RoundFactTimeUp (105)
+  兩版本值序列相同：True</pre><p>原本 0 個事實的平手回合在加上 <code>TimeUp = true</code> 後變成 1 個事實；滿血獲勝且時間到依序產出 102、103、105；落敗且時間到依序產出 101、105；兩版本三組 <code>SequenceEqual</code> 皆為 <code>True</code>。專案另附獨立解答：<code>dotnet run -- 09-answer</code>。</p></details>
+<h3>合上教材，用自己的話說</h3><p>回答三題。你可以把解釋貼回聊天，我會依你的說法補充。</p><ol><li>為什麼回合事實案例的結果數量可能是 0 個、1 個或多個？條件判斷的先後順序會如何影響輸出序列？</li><li>在相同有效輸入下，<code>EnumerateRoundFacts</code>（<code>yield</code>）與 <code>CollectRoundFacts</code>（<code>List&lt;int&gt;</code>）完整列舉出的值序列有什麼關係？如果消費端分別是「只走訪一次或找到特定事實就停」與「需要總數並重複走訪兩次」，你會怎麼選？</li><li>如果在 <code>EnumerateRoundFacts</code> 中把 <code>TimeUp</code> 規則移到勝負判斷之前，兩版本要維持一致需要怎麼做？輸出順序會出現什麼變化？</li></ol>
+<details><summary>解釋題判準</summary><p>能說出四點即可：第一，一個回合可能沒有任何條件成立（如平手無額外事件，產生 0 個事實），也可能同時成立多項獨立或巢狀條件（如獲勝、滿血與對手場外）；各 <code>if</code> 的撰寫順序直接決定產出順序。第二，相同有效輸入與相同規則順序下，<code>yield</code> 版本與 <code>List&lt;int&gt;</code> 版本完整列舉出的值序列完全相同（元素與順序一致）。第三，單次走訪、只需檢查是否存在某項事實（提前 <code>break</code>）或不想先配置中介清單時適合 <code>yield</code>；需要 <code>Count</code>、索引存取或多次重複讀取同一份固定事實時，適合直接使用 <code>List&lt;int&gt;</code> 版本，或在消費端先呼叫 <code>ToList()</code>。第四，調整規則位置會改變產出順序（例如 <code>RoundFactTimeUp</code> 會排到勝負事實之前），要維持兩版本等價，兩邊的條件與順序都必須同步調整。</p></details>
+<p class="callout">恭喜走完九單元主線！稍後可以把九張速查表串起來回顧一次：從 <code>List&lt;int&gt;</code>、<code>IEnumerable&lt;T&gt;</code>、<code>MoveNext</code>／<code>Current</code>、<code>yield return</code> 暫停、延遲執行、結束與清理、重複列舉、<code>ToList()</code> 取捨，一路到今天的回合事實整合案例。想看選讀延伸入口，請見<a href="../../01-list-basics/yield筆記.md#optional-reading">主線筆記的「選讀延伸」</a>。</p>
+</section>
+<footer><p>主要閱讀：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/concepts/iterators">Microsoft Learn：Iterators</a>，以及 <a href="https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.sequenceequal?view=net-10.0">Enumerable.SequenceEqual 官方說明</a>。</p><p>邊界：本課完成九單元主線與獨立回合事實案例。列舉器完整手寫實作、編譯器狀態機、完整 LINQ 與非同步串流列於主線筆記的選讀延伸，不屬於主線必要範圍。</p><nav><a href="../reference/round-facts-integration.html">回合事實整合速查</a><a href="../../01-list-basics/yield筆記.md#unit-09">完整 Markdown 草稿</a><a href="../../08-yield-or-list/lessons/0008-yield-or-list.html">上一課：yield 與 List 取捨</a></nav><p>任何一行不清楚，都可以回聊天問我。此頁的練習只顯示當下回饋，重新整理即清除。</p></footer>
+</main></body></html>

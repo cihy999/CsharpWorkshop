@@ -1,0 +1,21 @@
+# 教材設計備註
+
+- 此目錄為第九單元的教學工作區；`lessons/`、`reference/` 路徑相對於此目錄。樣式與互動元件復用 `../assets/`，不另建副本；本單元未修改共用元件。
+- 程式放在共用專案 `../../../../samples/collections/YieldTutorial/RoundFactsIntegration.cs`，入口選項 `09`、`09-answer`；Markdown 主線為 `../01-list-basics/yield筆記.md#unit-09`。預設入口仍為 `01`。
+- 最小必要型別與有效輸入條件：
+  - `BattleResult` 列舉：`Draw`、`Win`、`Lose`（加入 `Draw` 讓「零個事實」有明確可成立的有效回合）。
+  - `QuestVariableDefines` 常數：`RoundFactSelfLose = 101`、`RoundFactSelfWin = 102`、`RoundFactSelfPerfect = 103`、`RoundFactOpponentRingOut = 104`、`RoundFactTimeUp = 105`，另附 `GetName(int)` 方便 Console 顯示名稱與編號。
+  - `FightingRoomBattleRoundData` 類別：保留原案例的型別名稱與欄位語意（`Result`、`CurrentHp`、`MaxHp`、`OpponentRingOut`、`TimeUp`），在建構函式檢查 `MaxHp > 0` 與 `0 <= CurrentHp <= MaxHp`，以程式明確界定有效輸入。
+- 示範設計：
+  - 同一組基本規則（勝負 → 滿血 → 對手場外）分別實作為 `EnumerateRoundFacts`（`yield return` 回傳 `IEnumerable<int>`）與 `CollectRoundFacts`（建立 `List<int>` 後回傳）。
+  - 四組固定輸入涵蓋 0 個事實（平手且未場外）、1 個事實（一般落敗）、2 個事實（滿血獲勝未場外）、3 個事實（原案例情境：滿血獲勝且對手場外）。
+  - 透過 `CompareRound` 對相同輸入完整列舉兩版本，輸出名稱與常數值並用 `SequenceEqual` 驗證值序列相同（全數 `True`）。
+- 練習設計：
+  - HTML 預測題以精簡的 `RoundData` 與 `EnumerateRoundFacts` 實測三組輸入（滿血獲勝且場外、平手無場外、非滿血獲勝且場外），實測輸出 `A:102 A:103 A:104 B:count=0 C:102 C:104`（於系統 TEMP 臨時專案以 `net10.0` 實測並刪除臨時目錄）。
+  - 三題選擇題選項均為 9 字，正解位置錯開為 `b`、`a`、`c`。
+  - 修改題要求加入「時間到結束回合（`RoundFactTimeUp = 105`）」新規則（排在勝負／滿血與對手場外之後，獨立於勝負結果），同步實作 `yield` 與 `List<int>` 兩版本並驗證三組時間到案例；參考解為 `09-answer`。
+- 主線筆記整合與歸檔邊界：
+  - 本單元補齊 `yield筆記.md` 的單元 9 與文末「選讀延伸」區段，清楚區隔主線九單元與選讀主題，並保留原始回合事實素材與來源脈絡（移除外部第 101 行依賴）。
+  - 正式歸檔至 `docs/topics/collections/`、`samples/collections/`、更新根目錄 `README.md` 索引與清理暫存目錄仍保留於 `Ticket 10`，本單元不更動正式索引與個人筆記。
+- 專案規範優先：不建立 `learning-records`，瀏覽器練習不寫入儲存空間。
+- `teach` 參照指紋（`SKILL.md`、`MISSION-FORMAT.md`、`RESOURCES-FORMAT.md`）於 2026-12-10 核對，皆與相容性基準一致。
