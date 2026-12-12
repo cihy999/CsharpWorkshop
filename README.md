@@ -53,7 +53,11 @@ CsharpWorkshop/
 |------|--------|------|
 | [陣列](<docs/topics/collections/C%23筆記 - ch04 - 陣列.md>) | `Array`、`foreach`、排序、不規則陣列 | [陣列](samples/collections/Ch04_Array/) |
 | [列舉器與集合](docs/topics/collections/列舉器與集合.md) | `IEnumerator`、集合、`Dictionary` | — |
-| [yield 筆記](docs/topics/collections/yield筆記.md) | `yield`、迭代器 | — |
+| [List 基礎與走訪](<docs/topics/collections/List 基礎與走訪.md>) | `List<T>`、新增、索引、走訪（Traverse）、`for`/`foreach` | [YieldTutorial](samples/collections/YieldTutorial/) |
+| [List 記憶體配置與容量擴充](<docs/topics/collections/List 記憶體配置與容量擴充.md>) | 內部陣列、`Count`/`Capacity`、容量擴充、預留容量 | — |
+| [IEnumerable 與列舉器協定](<docs/topics/collections/IEnumerable 與列舉器協定.md>) | 泛型讀法、介面約定、`IEnumerable`、`IEnumerator`、`MoveNext` | [YieldTutorial](samples/collections/YieldTutorial/) |
+| [yield 運作與生命週期](<docs/topics/collections/yield 運作與生命週期.md>) | `yield return`、`yield break`、延遲執行、`Dispose`/`finally` | [YieldTutorial](samples/collections/YieldTutorial/) |
+| [yield 與 List 取捨與回合事實案例](<docs/topics/collections/yield 與 List 取捨與回合事實案例.md>) | 重複列舉、可變輸入、`ToList`、`yield` 與 `List` 取捨 | [YieldTutorial](samples/collections/YieldTutorial/) |
 
 ### 設計模式
 
