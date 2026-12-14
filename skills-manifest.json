@@ -9,6 +9,10 @@
     "externalSkills": "外部安裝技能仍由 skills-lock.json 記錄；若將其中技能改為本地獨立維護，需明確處理外部追蹤紀錄後再移入此清單。"
   },
   "skills": {
+    "git-commit": {
+      "skillPath": ".agents/skills/git-commit/SKILL.md",
+      "description": "準備或執行 Git commit、撰寫 commit 訊息時使用；確認提交授權、訊息格式、Agent 署名、staged 範圍與安全禁令。"
+    },
     "organize-branch-commits": {
       "skillPath": ".agents/skills/organize-branch-commits/SKILL.md",
       "description": "依職責重整指定 Git 分支的本機 commit 歷史，保持最終 tree 不變。"
