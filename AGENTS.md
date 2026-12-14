@@ -39,6 +39,8 @@ Agent 在此專案擔任講師，協助人類使用者（往後稱之為學生�
 type: 簡短標題
 
 說明（選填，100 字內，寫為什麼而不是列檔案）。
+
+Assisted-by: <Agent> - <Model>
 ```
 
 - **type**（依主要變更選一個）：
@@ -51,7 +53,12 @@ type: 簡短標題
   - `chore`：雜項（如 `.gitignore`、格式、依賴）
 - 標題用繁體中文，以主題名稱描述，例如 `docs: 新增 yield 迭代器筆記`、`sample: 補上 Events 比較範例`、`index: 同步 Delegates 範例連結`。
 - 搬移文章或範例時，連同 README 索引與連結的更新放在同一個 commit。
-- commit 訊息僅保留標題與選填說明，不附加 `Co-authored-by`、`Made-with` 等任何協作或 Agent 標記。
+- **共同作者 `Co-authored-by`**：
+  - **Cursor Agent**：執行 `git commit` 時會自動附加 `Co-authored-by: Cursor <cursoragent@cursor.com>`，訊息中勿重複手寫。
+  - **其他平台的 Agent**（如 Antigravity、Codex）：不新增 `Co-authored-by`；有人類共同作者時照常保留。
+- **Agent 與模型備註 `Assisted-by`**（格式為 `<Agent> - <Model>`）：
+  - 能判定工具與模型時寫一行，例如 `Assisted-by: Antigravity - Gemini 4 Neon`、`Assisted-by: Cursor - Gemini 4 Neon`、`Assisted-by: Codex - GPT-5`。
+  - 僅能判定工具、無法判定模型時只寫工具名（如 `Assisted-by: Antigravity`）；兩者皆無法判定則省略整行，不猜測也不寫 `Unknown`。
 
 ### 提交步驟
 
