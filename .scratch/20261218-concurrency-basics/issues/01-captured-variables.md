@@ -1,0 +1,56 @@
+# 01: 為什麼 `for` 迴圈裡啟動 `Task.Run` 會全部印出同一個值？
+
+Status: ready-for-agent
+Category: enhancement
+
+**What to build:** 建立本課程共用的 `net10.0` Console 示範專案（`ConcurrencyBasicsTutorial`）與共用 HTML 資源（`course/assets/`），並完成單元 01 的教材、示範、互動短課程與速查頁，解析 Lambda 閉包捕獲變數的機制、並行迴圈陷阱與區域暫存變數解法。
+
+Blocked by: None
+
+**相依課程 Ticket：** None (can start immediately)
+
+## 目標
+
+能解釋 Lambda 閉包捕獲「外部變數本身」而非建立當下的值，辨識 `for` 迴圈啟動並行任務時的捕獲陷阱並以區域暫存變數修正，同時理解並行排程不保證輸出順序。
+
+## 先備知識
+
+基本 `for` 迴圈、委派與 Lambda 基礎（參考專案既有 `Delegates` 筆記）；`Task.Run`、`Task.WaitAll` 與 `Thread` 由本單元做最小必要介紹。
+
+## 講解範圍
+
+- 單執行緒下的 Lambda 閉包捕獲：先用 `List<Action>` 延遲呼叫示範「執行時才讀取外部變數最新值」，釐清這不是多執行緒專屬問題。
+- 最小必要並行啟動工具：`Task.Run`、`Task.WaitAll`（以及少量 `Thread` 對照），不提前展開 TPL／ThreadPool 深入細節。
+- 並行迴圈共享變數陷阱：`for (int i = 0; i < 10; i++)` 直接在 `Task.Run`／`Thread` 內讀取 `i`。
+- 標準解法：`var temp = i;`（每次迭代獨立區域變數）以及 `foreach`（C# 5+ 每次迭代獨立變數的簡要對照）。
+- 排程順序提醒：修正捕獲變數後，輸出集合元素齊全但順序仍由 `TaskScheduler` 排程決定，不可假設照 `0..9` 順序執行。
+
+## 示範
+
+1. 單執行緒 `List<Action>` 閉包捕獲對照（未複製 vs 複製區域變數）。
+2. `for` 迴圈搭配 `Task.Run`（與 `Thread`）重現重複印出相同值，再以 `var temp = i;` 修正並觀察無固定順序但值不重複。
+
+## 練習與解答
+
+依「簡短說明 → 範例 → 預測輸出 → 執行觀察 → 修改練習」編排；解答置於題目後預設收合區段。包含解釋題判準、預測題（單執行緒固定輸出＋並行不變量判斷）與修改題（修正一段有捕獲陷阱的迴圈任務程式）。
+
+## Acceptance criteria
+
+- [ ] 建立共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（使用明確 `Program` 與 `static void Main(string[] args)`），可建置且支援 `01`、`01-answer` 與預設入口。
+- [ ] 建立共用資源 `course/assets/`（`course.css`、`quiz.js`）與單元 01 的教材、HTML 短課程（`lessons/`）與速查頁（`reference/`），集中於 `course/01-captured-variables/`。
+- [ ] 明確區分「單執行緒閉包本質」與「並行迴圈陷阱」，並說明修正後不保證排程順序。
+- [ ] 包含解釋題判準、預測題（明確區分固定輸出與並發不變量）與可執行修改題參考解，三者與教材敘述一致。
+- [ ] 技術敘述查證 Microsoft Learn / C# 語言規格，記錄來源、適用版本與驗證日期於 `RESOURCES.md`。
+- [ ] 本機連結、錨點與執行指令檢查通過；本單元維持暫存教材，不加入根目錄 `README.md` 正式索引。
+
+## 結案範圍
+
+本 Ticket 完成單元 01 在 `.scratch/20261218-concurrency-basics/` 內可用並通過最後驗收即可結案，不等待正式歸檔（由 [Ticket 07](07-publish-course.md) 追蹤）。
+
+## Notes
+
+課程 Ticket 追蹤教材工作，不記錄學生作答、能力或個人學習進度。
+
+## Comments
+
+- 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`；尚未開始備課。
