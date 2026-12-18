@@ -6,11 +6,11 @@
 
 - 流程：確認學習地圖 → 編寫教材 spec → 拆分課程 Ticket → 逐單元備課與最後驗收 → 正式歸檔。
 - 地圖描述教材的概念與相依關係，不記錄個人學習進度。
-- 來源素材對應外部學習清單 `D:\Projects\Practice\2026-bullet-journey\c#-roadmap\csharp-key-concepts.md`（順位 1～3）及其參考摘要：
-  - `summary-The-how-to-of-Concurrency-in-CSharp-Episode-1-Captured-Variables.md`
-  - `summary-Race-Condition-critical-section-and-lock-in-CSharp.md`
-  - `summary-Advanced-CSharp-multithreading-with-Task-synchronization.md`
-  - `summary-Master-CSharp-asyncawait-with-Concurrency-Like-a-Senior.md`（模組一：並行架構與四大類型辨析）
+- 來源素材對應學習清單順位 1～3，已複製四份參考摘要至本工作區 `references/`（不依賴外部本機路徑，支援跨裝置同步）：
+  - [Captured Variables 摘要](references/summary-The-how-to-of-Concurrency-in-CSharp-Episode-1-Captured-Variables.md)
+  - [Race Condition, critical section and lock 摘要](references/summary-Race-Condition-critical-section-and-lock-in-CSharp.md)
+  - [Advanced C# multithreading with Task synchronization 摘要](references/summary-Advanced-CSharp-multithreading-with-Task-synchronization.md)
+  - [Master C# async/await with Concurrency 摘要（模組一：並行架構與四大類型辨析）](references/summary-Master-CSharp-asyncawait-with-Concurrency-Like-a-Senior.md)
 
 ## Decisions-so-far
 
