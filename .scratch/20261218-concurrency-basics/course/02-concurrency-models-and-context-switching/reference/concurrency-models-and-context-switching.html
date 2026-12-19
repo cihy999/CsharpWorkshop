@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>四大並行模型與上下文切換速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1>四大並行模型與上下文切換速查</h1>
+    <p class="meta">.NET 10 · 查證日期 2026-12-19</p>
+    <nav>
+      <a href="../lessons/0001-concurrency-models-and-context-switching.html#models">回到單元 02 課程</a>
+      <a href="../concurrency-models-and-context-switching.md">Markdown 講義</a>
+      <a href="../../01-captured-variables/reference/captured-variables.html">單元 01 速查表</a>
+    </nav>
+  </header>
+
+  <h2>快速決策：先分 CPU 密集還是 I/O 密集</h2>
+  <ul>
+    <li><strong>正在「等外部回應」</strong>（DB、HTTP API、檔案 I/O）→ <strong>I/O 密集</strong> → 選<strong>非同步程式設計</strong>（不應為了等 I/O 佔著背景執行緒）。</li>
+    <li><strong>正在「大量消耗 CPU 運算」</strong>（影像處理、壓縮、演算法計算）→ <strong>CPU 密集</strong> → 選<strong>平行處理／ThreadPool 多執行緒</strong>。</li>
+    <li><strong>持續、不規則推播的事件流</strong>（即時報價、感測器、遊戲事件）→ 選<strong>響應式程式設計</strong>（<code>IObservable&lt;T&gt;</code> / Rx.NET）。</li>
+    <li><strong>輕量循序任務</strong>（小型本地計算、讀少量設定）→ 維持<strong>單執行緒</strong>，避免不必要的同步與切換成本。</li>
+  </ul>
+
+  <h2>四大並行模型對照表</h2>
+  <table>
+    <thead>
+      <tr><th>模型</th><th>適用負載</th><th>核心特色</th><th>代表情境</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>多執行緒</strong><br>Multi-threading</td>
+        <td>一般並行／背景工作</td>
+        <td>多條執行緒輪流或同時推進工作；現代 .NET 以 <strong>ThreadPool</strong> 為主</td>
+        <td>背景批次工作、多工任務排程</td>
+      </tr>
+      <tr>
+        <td><strong>平行處理</strong><br>Parallel Processing</td>
+        <td><strong>CPU 密集</strong></td>
+        <td>多執行緒子集，善用多顆核心達成<strong>真平行</strong></td>
+        <td>批次影像縮圖、影片轉檔、數值模擬</td>
+      </tr>
+      <tr>
+        <td><strong>非同步程式設計</strong><br>Asynchronous</td>
+        <td><strong>I/O 密集</strong></td>
+        <td>透過 <code>Task</code>／<code>async/await</code> 在等待 I/O 期間釋放執行緒</td>
+        <td>資料庫查詢、呼叫 Web API、檔案讀寫</td>
+      </tr>
+      <tr>
+        <td><strong>響應式程式設計</strong><br>Reactive</td>
+        <td><strong>持續事件流</strong></td>
+        <td>推播式（push-based）資料流組合與訂閱</td>
+        <td>即時股價、IoT 感測器、UI／遊戲事件流</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>觀測核心與執行緒的常用 API</h2>
+  <pre><code>int cores = Environment.ProcessorCount;           // 行程可用邏輯處理器數
+int tid   = Environment.CurrentManagedThreadId;   // 目前受管理執行緒 ID（效能優於 Thread.CurrentThread.ManagedThreadId）</code></pre>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>並行（Concurrency）</td><td>同一時間段內處理多項工作的總稱，不要求每一刻都在多顆核心同時執行。</td></tr>
+      <tr><td>平行（Parallelism）</td><td>同一瞬間在多顆 CPU 核心上真正同時執行多個運算，是並行的子集。</td></tr>
+      <tr><td>時間切片（Time Slicing）</td><td>作業系統將 CPU 時間切成極短片段輪流分配給各執行緒的排程機制。</td></tr>
+      <tr><td>上下文切換（Context Switching）</td><td>作業系統儲存目前執行緒的暫存器與狀態、載入另一條執行緒並恢復執行的過程；具 CPU 與快取開銷，且會在中途打斷流程。</td></tr>
+      <tr><td>ThreadPool</td><td>.NET 維護的受管理背景執行緒集區，透過重複利用執行緒減少建立與銷毀成本。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見誤區</h2>
+  <ul>
+    <li><strong>誤以為「多開執行緒一定比較快」</strong>：執行緒數遠超核心數時，上下文切換與快取失效反而拉低吞吐量。</li>
+    <li><strong>誤以為「非同步＝開一條新執行緒去等」</strong>：I/O 密集的非同步操作重點在於等待期間<strong>不佔用執行緒</strong>（實作細節將於後續課程展開）。</li>
+    <li><strong>誤以為「一個工作會從頭跑到尾才換下一個」</strong>：時間切片可能在任意步驟間切走執行緒，未保護的共享寫入因此會出錯（單元 03 主題）。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/scenarios">Async Scenarios (CPU vs I/O)</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/the-managed-thread-pool">Managed Thread Pool</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/">Parallel Programming</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/using-threads-and-threading">Using Threads</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">Threading Best Practices</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/events/observer-design-pattern">Observer Pattern</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.environment.processorcount?view=net-10.0">Environment.ProcessorCount</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.environment.currentmanagedthreadid?view=net-10.0">Environment.CurrentManagedThreadId</a>
+    </p>
+    <p><a href="../lessons/0001-concurrency-models-and-context-switching.html#change">回到修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

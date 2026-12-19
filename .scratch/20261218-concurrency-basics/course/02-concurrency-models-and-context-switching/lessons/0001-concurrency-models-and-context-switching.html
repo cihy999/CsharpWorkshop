@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>02 · 四種「並行」差在哪？上下文切換為什麼會打斷流程？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 02</div>
+    <h1>四種「並行」解決不同的問題，<br>上下文切換會在中途打斷流程。</h1>
+    <p>這一課建立 .NET 並行模型地圖：先用 CPU 密集與 I/O 密集分清四種並行模型，再透過實測觀察有限核心、時間切片與上下文切換如何讓步驟彼此交錯。</p>
+    <p class="meta">約 12 分鐘 · .NET 10 · 單元 02 備課中（未結案） · 來源查證 2026-12-19</p>
+    <nav>
+      <a href="#models">四大並行模型</a>
+      <a href="#context-switch">時間切片與上下文切換</a>
+      <a href="#predict">預測與分類</a>
+      <a href="#change">修改練習</a>
+      <a href="../reference/concurrency-models-and-context-switching.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="models">
+    <h2>01 / 先分清 CPU 密集與 I/O 密集，再對號入座四種並行模型</h2>
+    <p><strong>並行（Concurrency）</strong>是「同一時間段內推進多件事」的總稱。在選技術前，先依 Microsoft Learn 的兩個核心問題辨別負載型態：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/scenarios">官方：非同步與 CPU／I/O 情境判準</a></p>
+    <ul>
+      <li><strong>主要在「等外部回應」</strong>（資料庫、HTTP API、磁碟讀寫）→ <strong>I/O 密集（I/O-bound）</strong>。</li>
+      <li><strong>主要在「消耗 CPU 算力」</strong>（影像壓縮、數值運算、資料加密）→ <strong>CPU 密集（CPU-bound）</strong>。</li>
+    </ul>
+
+    <table>
+      <thead>
+        <tr><th>並行模型</th><th>適用負載</th><th>核心定位與代表情境</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>多執行緒</strong><br>Multi-threading</td>
+          <td>一般並行／背景工作</td>
+          <td>多條執行緒輪流或同時推進工作；現代 .NET 以 <strong>ThreadPool</strong> 重複利用執行緒為主，避免手動大量 <code>new Thread</code>。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/the-managed-thread-pool">官方：ThreadPool</a></td>
+        </tr>
+        <tr>
+          <td><strong>平行處理</strong><br>Parallel Processing</td>
+          <td><strong>CPU 密集</strong></td>
+          <td>多執行緒的子集，善用多顆核心達成<strong>真平行</strong>，例如大量影像壓縮與矩陣運算。<a href="https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/">官方：Parallel Programming</a></td>
+        </tr>
+        <tr>
+          <td><strong>非同步程式設計</strong><br>Asynchronous</td>
+          <td><strong>I/O 密集</strong></td>
+          <td>透過 <code>Task</code>／<code>async/await</code> 在等待資料庫或網路回應期間釋放執行緒；<strong>本課只做概念定位</strong>，狀態機與實作留待後續課程。</td>
+        </tr>
+        <tr>
+          <td><strong>響應式程式設計</strong><br>Reactive</td>
+          <td><strong>持續事件流</strong></td>
+          <td>針對不規則、連續推播的事件流作出反應（如 <code>IObservable&lt;T&gt;</code> / Rx.NET），例如即時股價與遊戲事件流。<a href="https://learn.microsoft.com/en-us/dotnet/standard/events/observer-design-pattern">官方：Observer Pattern</a></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p class="callout"><strong>別忘了單執行緒：</strong>小型本地計算或單純循序流程，單執行緒沒有競態條件也沒有死結，是最快也最安全的預設選項。</p>
+
+    <form data-answer="a" data-feedback="批次影像縮圖與壓縮主要消耗 CPU 算力，屬於 CPU 密集型工作，適合透過平行處理善用多顆核心。">
+      <fieldset>
+        <legend>小測驗 1：批次將 5,000 張高解析度照片進行縮圖與壓縮，最符合哪種負載與模型？</legend>
+        <label><input type="radio" name="workload-model" value="a">CPU 密集運算，適合平行處理善用多顆核心</label>
+        <label><input type="radio" name="workload-model" value="b">I/O 密集等待，適合非同步釋放背景執行緒</label>
+        <label><input type="radio" name="workload-model" value="c">持續推播事件，適合響應式訂閱連續資料流</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="context-switch">
+    <h2>02 / 核心數有限、時間切片與上下文切換</h2>
+    <p>電腦的邏輯處理器數量有限（可用 <code>Environment.ProcessorCount</code> 查詢），而且還得同時處理作業系統與其他程式。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.environment.processorcount?view=net-10.0">官方：ProcessorCount</a></p>
+    <p>當同時活躍的工作數大於可用核心數時，作業系統會透過<strong>時間切片（Time Slicing）</strong>輪流分配極短的 CPU 時間，並透過<strong>上下文切換（Context Switching）</strong>儲存目前執行緒的狀態、切換成另一條執行緒上場，稍後再還原繼續跑。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/using-threads-and-threading">官方：Using Threads</a></p>
+    <ul>
+      <li><strong>效能開銷</strong>：每次切換都要消耗 CPU 週期並容易造成快取失效，開過多執行緒反而會拉低吞吐量。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">官方：Threading Best Practices</a></li>
+      <li><strong>流程中途被打斷</strong>：某個工作可能剛跑完 Step 1、還沒跑 Step 2 就被切走，讓別的工作插隊執行。這正是下一課 <strong>Race Condition</strong> 的根源。</li>
+    </ul>
+
+    <pre><code>int processorCount = Environment.ProcessorCount;
+int workerCount = processorCount + 2; // 刻意啟動超過核心數的工作
+Task[] tasks = new Task[workerCount];
+
+for (int i = 0; i &lt; workerCount; i++)
+{
+    int workerId = i; // 承接單元 01：建立獨立區域變數
+    tasks[i] = Task.Run(() =&gt;
+    {
+        for (int step = 1; step &lt;= 3; step++)
+        {
+            int tid = Environment.CurrentManagedThreadId;
+            Console.WriteLine($"Worker #{workerId:D2} | Step {step}/3 | Thread #{tid:D2}");
+            Thread.SpinWait(50_000);
+            Thread.Yield();
+        }
+    });
+}
+Task.WaitAll(tasks);</code></pre>
+    <p>這裡使用 <code>Environment.CurrentManagedThreadId</code> 印出目前受管理執行緒的 ID，是 .NET 建議的高效能寫法（優於 <code>Thread.CurrentThread.ManagedThreadId</code>）。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.environment.currentmanagedthreadid?view=net-10.0">官方：CurrentManagedThreadId</a></p>
+
+    <form data-answer="b" data-feedback="頻繁上下文切換會消耗 CPU 週期與快取效能，且可能在任務尚未完成所有步驟前就暫停並切換到其他執行緒。">
+      <fieldset>
+        <legend>小測驗 2：當活躍執行緒遠超過 CPU 核心數時，頻繁上下文切換會帶來什麼結果？</legend>
+        <label><input type="radio" name="ctx-impact" value="a">自動加速單一計算並消除所有同步問題</label>
+        <label><input type="radio" name="ctx-impact" value="b">消耗額外週期並可能在中途打斷流程</label>
+        <label><input type="radio" name="ctx-impact" value="c">強制程式退回單執行緒並依序跑完步驟</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="predict">
+    <h2>03 / 先預測與分類，再執行觀察</h2>
+    <p>先不跑程式，用兩題確認「並行交錯的必然不變量」以及「四大模型的情境選型」。</p>
+
+    <h3>預測題 A（交錯行為的不變量判斷）</h3>
+    <form data-answer="c" data-feedback="每個 Job 內部的迴圈仍循序執行，因此單一 Job 必然照 Step 1 → 2 → 3 完成；但不同 Job 之間的先後交錯與 Thread ID 由排程決定，每次可能不同。">
+      <fieldset>
+        <legend>啟動 6 筆 <code>Task.Run</code> 工作（各含 Step 1、Step 2、Step 3）並以 <code>Task.WaitAll</code> 等待，哪一項結果「必然成立」？</legend>
+        <label><input type="radio" name="interleave-invariant" value="a">Job #0 必先跑完三步才輪到 Job #1 啟動</label>
+        <label><input type="radio" name="interleave-invariant" value="b">每次執行都必然分配到完全相同的執行緒 ID</label>
+        <label><input type="radio" name="interleave-invariant" value="c">每個 Job 必依序完成三步但跨 Job 順序不固定</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+
+    <h3>預測題 B（四種情境選型）</h3>
+    <p>依序為以下 4 個情境選出最適合的代號：<code>P</code>（平行處理）、<code>A</code>（非同步程式設計）、<code>R</code>（響應式程式設計）、<code>S</code>（單執行緒）。</p>
+    <ol>
+      <li>批次將上千張圖片縮圖與壓縮</li>
+      <li>查詢外部資料庫並呼叫付款 Web API</li>
+      <li>持續接收即時股價推播與遊戲事件流</li>
+      <li>啟動時讀取 3 個本機設定值並計算總和</li>
+    </ol>
+    <form data-expected="P A R S" data-feedback="1. 圖片壓縮＝CPU 密集（P）；2. 資料庫與 API＝I/O 密集（A）；3. 股價／遊戲推播＝持續事件流（R）；4. 小型本機計算＝單執行緒最單純安全（S）。">
+      <label for="scenario-pick">依 1 到 4 的順序輸入四個代號（可用空格、逗號或換行分隔）：</label>
+      <textarea id="scenario-pick" spellcheck="false" placeholder="例如：P A R S"></textarea>
+      <button type="submit">核對分類</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <details>
+      <summary>預測題解答與實測輸出摘錄</summary>
+      <p><strong>預測題 A 正解（選項 C）：</strong>單一 Job 內部的步驟必定按 <code>1 → 2 → 3</code> 執行，但不同 Job 之間會交錯輸出。以下為本機（32 邏輯處理器）執行 <code>dotnet run -- 02</code> 的實測片段摘錄：</p>
+      <pre>邏輯處理器數（Environment.ProcessorCount）：32
+啟動 34 個並行工作（大於本機 32 顆邏輯處理器），每個工作分 3 個步驟：
+  Worker #01 | Step 1/3 | Thread #06
+  Worker #02 | Step 1/3 | Thread #07
+  Worker #00 | Step 1/3 | Thread #04
+  ...
+  Worker #05 | Step 2/3 | Thread #10
+  Worker #02 | Step 2/3 | Thread #07
+  ...
+  Worker #18 | Step 1/3 | Thread #11   &lt;-- ThreadPool 重複利用既有執行緒
+完成統計：共 34 個工作、102 筆步驟輸出，本次實際動用 20 條 ThreadPool 執行緒。</pre>
+      <p><strong>預測題 B 正解：</strong><code>P A R S</code>。</p>
+      <p>你機器上的邏輯處理器數、工作總數、交錯順序與 <code>Thread #</code> 都會隨硬體與排程而異；重點在觀察「某個 Worker 做到 Step 1 後，中間插入了其他 Worker 的步驟」。</p>
+    </details>
+
+    <h3>執行真正的 C# 範例</h3>
+    <p>開啟終端機，切到 <code>.scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial</code> 執行：</p>
+    <pre><code>dotnet run -- 02</code></pre>
+    <p>完整示範會依序輸出「本機邏輯處理器數與主執行緒 ID」、「超額分段工作交錯與執行緒統計」以及「四大並行模型情境對照表」。<a href="../../sample/ConcurrencyBasicsTutorial/README.md">完整專案說明與 repo 根目錄執行指令</a></p>
+  </section>
+
+  <section id="change">
+    <h2>04 / 自己改一次</h2>
+    <p>下面這段程式派發 6 筆 <code>Task.Run</code> 工作，但每筆工作只印出一次「完成」，看不出執行過程中其實會與其他工作交錯：</p>
+    <pre><code>const int jobCount = 6;
+Task[] tasks = new Task[jobCount];
+
+for (int i = 0; i &lt; jobCount; i++)
+{
+    int jobId = i;
+    tasks[i] = Task.Run(() =&gt;
+    {
+        Console.WriteLine($"Job #{jobId} 完成");
+    });
+}
+
+Task.WaitAll(tasks);</code></pre>
+    <p>請完成以下修改：</p>
+    <ol>
+      <li>在迴圈開始前印出 <code>Environment.ProcessorCount</code>。</li>
+      <li>把每筆工作改為 3 個分段步驟（<code>Step 1/3</code> 到 <code>Step 3/3</code>），每步印出 <code>Job #{jobId}</code>、步驟編號與 <code>Environment.CurrentManagedThreadId</code>，並在步驟間加入短暫運算（例如 <code>Thread.SpinWait(30_000)</code>）與 <code>Thread.Yield()</code>，讓跨 Job 的交錯清楚可見。</li>
+      <li>保留 <code>int jobId = i;</code>（不要踩回單元 01 的閉包捕獲陷阱），執行並確認必然不變量。</li>
+    </ol>
+
+    <details>
+      <summary>修改題參考解</summary>
+      <pre><code>Console.WriteLine($"邏輯處理器數（Environment.ProcessorCount）：{Environment.ProcessorCount}");
+
+const int jobCount = 6;
+const int stepsPerJob = 3;
+Task[] tasks = new Task[jobCount];
+
+for (int i = 0; i &lt; jobCount; i++)
+{
+    int jobId = i; // 保留單元 01 的獨立區域變數
+    tasks[i] = Task.Run(() =&gt;
+    {
+        for (int step = 1; step &lt;= stepsPerJob; step++)
+        {
+            int threadId = Environment.CurrentManagedThreadId;
+            Console.WriteLine($"Job #{jobId} | Step {step}/{stepsPerJob} | Thread #{threadId:D2}");
+            Thread.SpinWait(30_000);
+            Thread.Yield();
+        }
+    });
+}
+
+Task.WaitAll(tasks);</code></pre>
+      <p>必然成立：共輸出 18 筆步驟（<code>Job #0</code> 至 <code>Job #5</code> 各自完整完成 <code>Step 1/3 → 2/3 → 3/3</code>）；非決定性：跨 Job 步驟交錯順序與 <code>Thread #</code> 每次執行皆可能不同。</p>
+      <p>專案已內建可執行的獨立參考解，可直接執行觀察：<code>dotnet run -- 02-answer</code></p>
+    </details>
+
+    <h3>合上教材，用自己的話說</h3>
+    <p>試著回答：<strong>「四種並行模型各自適合什麼場景？當工作數超過核心數時，時間切片與上下文切換會造成什麼現象？為什麼不該把所有程式都改成多執行緒？」</strong>歡迎把你的解釋貼回聊天，我會依你的說法補充或修正。</p>
+    <details>
+      <summary>解釋題判準</summary>
+      <ul>
+        <li><strong>四模型與負載對應正確</strong>：能區分 CPU 密集（平行處理／多執行緒，現代以 ThreadPool 為主）、I/O 密集（非同步程式設計，等待期間不佔執行緒）與持續推播事件流（響應式程式設計），且不把非同步誤說成「開新執行緒乾等」。</li>
+        <li><strong>切換機制與流程中斷清楚</strong>：能指出核心數有限時，作業系統會透過時間切片與上下文切換輪流執行，這除了帶來切換與快取成本，更會讓某個任務在步驟做到一半時被切走、讓別的執行緒插隊。</li>
+        <li><strong>並行代價與取捨明確</strong>：能說明單執行緒沒有 Race Condition 與 Deadlock，導入並行前應先確認實際瓶頸與效益。</li>
+      </ul>
+    </details>
+
+    <p class="callout">思考銜接下一課：剛剛你已經看到 <code>Worker #01</code> 做到 Step 1 就被切走、換 <code>Worker #02</code> 上場——如果這兩條執行緒此刻正在讀寫<strong>同一個帳戶餘額或旗標變數</strong>，會發生什麼事？</p>
+  </section>
+
+  <footer>
+    <p>主要官方閱讀：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/scenarios">Microsoft Learn：Asynchronous programming scenarios（CPU-bound vs I/O-bound）</a>，先聚焦前面區分 I/O 與 CPU 負載的原則即可。</p>
+    <nav>
+      <a href="../reference/concurrency-models-and-context-switching.html#glossary">語法與用語速查</a>
+      <a href="../concurrency-models-and-context-switching.md">單元 02 Markdown 講義</a>
+      <a href="../../sample/ConcurrencyBasicsTutorial/README.md">共用範例專案說明</a>
+      <a href="../../01-captured-variables/lessons/0001-captured-variables.html">回顧單元 01</a>
+    </nav>
+    <p>任何一行不清楚，都可以回聊天問講師。此頁的練習只在當下顯示回饋，不會儲存作答，重新整理即清除。</p>
+  </footer>
+</main>
+</body>
+</html>

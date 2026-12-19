@@ -1,6 +1,6 @@
 # 02: 四種「並行」差在哪？上下文切換為什麼會打斷流程？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 完成單元 02 的教材、示範、互動短課程與速查頁，建立 .NET 四大並行模型地圖（CPU 密集 vs I/O 密集），並說明有限 CPU 核心、時間切片、上下文切換與導入並行的架構代價。
@@ -57,3 +57,8 @@ Blocked by: 01
 ## Comments
 
 - 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`。
+- 2026-12-19：認領並完成單元 02 備課（狀態維持 `claimed`，尚未執行最後驗收結案）。
+  - 已擴充共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（新增 `ConcurrencyModelsAndContextSwitching.cs`，更新 `Program.cs` 與 `README.md` 支援 `02` 與 `02-answer`），並於 `course/02-concurrency-models-and-context-switching/` 建立單元 02 教材（`concurrency-models-and-context-switching.md`、`lessons/0001-concurrency-models-and-context-switching.html`、`reference/concurrency-models-and-context-switching.html`、`MISSION.md`、`NOTES.md`、`RESOURCES.md`），沿用 `course/assets/`。
+  - **建置與程式執行檢查（通過）**：`dotnet build` 0 警告 0 錯誤；已從 repo 根目錄與專案目錄實測預設入口、`02` 與 `02-answer`。實測本機 32 邏輯處理器啟動 34 個分段工作（102 筆步驟輸出，動用 20 條 ThreadPool 執行緒）及 6 筆參考解工作（18 筆步驟輸出），皆可清楚觀察跨工作交錯與必然不變量（單一工作內必為 `Step 1 -> 2 -> 3`）。
+  - **互動邏輯與本機連結檢查（通過）**：Node.js 驗證 `lessons/0001-concurrency-models-and-context-switching.html` 全數 4 組測驗表單（3 組單選正誤／未作答＋1 組 `P A R S` 情境分類填空，含空白／逗號／頓號／換行與大小寫容錯）；檢查 7 份 HTML／Markdown 共 24 處本機連結與錨點全數有效。
+  - **未執行項目**：本輪未在實際瀏覽器開啟 HTML 進行視覺排版與手動點擊檢查（待學生上課／最後驗收時確認）。本單元維持暫存教材，未加入根目錄 `README.md` 正式索引。

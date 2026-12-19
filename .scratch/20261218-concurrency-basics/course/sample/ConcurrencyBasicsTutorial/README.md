@@ -18,6 +18,8 @@ cd .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial
 dotnet run
 dotnet run -- 01
 dotnet run -- 01-answer
+dotnet run -- 02
+dotnet run -- 02-answer
 ```
 
 ### 從 repo 根目錄執行
@@ -26,6 +28,8 @@ dotnet run -- 01-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 01
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 01-answer
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 02
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 02-answer
 ```
 
 ## 可用選項
@@ -35,6 +39,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | （省略） | 預設入口 | 執行 `01` |
 | `01` | 單元 01：捕獲變數 | 單執行緒閉包對照、`Task.Run` 與 `Thread` 迴圈陷阱與修正 |
 | `01-answer` | 單元 01 修改練習參考解 | 使用區域暫存變數修正 6 筆並行派發工作 |
+| `02` | 單元 02：並行模型與上下文切換 | 查詢邏輯處理器數、超額工作交錯觀測與四大並行模型對照 |
+| `02-answer` | 單元 02 修改練習參考解 | 將 6 筆工作拆成 3 個分段步驟並印出執行緒 ID 觀察交錯 |
 
 ## 範例預期輸出特徵（單元 01）
 
@@ -47,3 +53,14 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
   - 修正版（`int temp = i;`）：`0` 到 `9` **恰好各出現一次**，但輸出順序由 `TaskScheduler`／OS 排程決定，每次執行可能不同。
 - **修改練習參考解（`01-answer`）**：
   - 印出 `Job #0` 至 `Job #5` 各一次（順序不固定），最後印出全部 6 筆工作完成訊息。
+
+## 範例預期輸出特徵（單元 02）
+
+- **環境資訊（依執行機器而定）**：
+  - 印出本機邏輯處理器數（`Environment.ProcessorCount`）與主執行緒 ID（`Environment.CurrentManagedThreadId`）。
+- **超額分段工作交錯示範（`02`）**：
+  - **必然成立（不變量）**：共啟動 `Environment.ProcessorCount + 2` 個工作，每個工作必然依序完成 `Step 1/3 -> Step 2/3 -> Step 3/3`（總步驟數為工作數 × 3），且最後印出統計摘要與四大模型情境對照表。
+  - **非決定性觀察**：不同 Worker 的步驟會彼此交錯出現（某個工作做到 Step 1 或 Step 2 時，畫面上會插進其他工作的步驟），且各步驟分配到的 `Thread #` 與實際動用的執行緒數每次執行可能不同。
+- **修改練習參考解（`02-answer`）**：
+  - **必然成立（不變量）**：印出 `Environment.ProcessorCount`，並輸出 `Job #0` 至 `Job #5` 各自完整的 `Step 1/3`、`Step 2/3`、`Step 3/3`（共 18 筆步驟輸出），每個 Job 內部步驟順序必為 `1 -> 2 -> 3`。
+  - **非決定性觀察**：跨 Job 的步驟交錯順序與 `Thread #` 每次執行可能不同。
