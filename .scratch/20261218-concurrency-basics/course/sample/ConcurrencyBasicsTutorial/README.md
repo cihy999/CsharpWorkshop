@@ -20,6 +20,8 @@ dotnet run -- 01
 dotnet run -- 01-answer
 dotnet run -- 02
 dotnet run -- 02-answer
+dotnet run -- 03
+dotnet run -- 03-answer
 ```
 
 ### 從 repo 根目錄執行
@@ -30,6 +32,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 01-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 02
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 02-answer
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03-answer
 ```
 
 ## 可用選項
@@ -41,6 +45,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | `01-answer` | 單元 01 修改練習參考解 | 使用區域暫存變數修正 6 筆並行派發工作 |
 | `02` | 單元 02：並行模型與上下文切換 | 查詢邏輯處理器數、超額工作交錯觀測與四大並行模型對照 |
 | `02-answer` | 單元 02 修改練習參考解 | 將 6 筆工作拆成 3 個分段步驟並印出執行緒 ID 觀察交錯 |
+| `03` | 單元 03：競態條件與臨界區段 | 純讀取 vs 共享計數器 `count++` 遺失更新、轉帳 `IsDone` 重複扣款重現與臨界區段盤點 |
+| `03-answer` | 單元 03 修改練習參考解 | 調整並行請求數與延遲參數以穩定重現 Check-Then-Act 競態條件並標示臨界區段邊界 |
 
 ## 範例預期輸出特徵（單元 01）
 
@@ -64,3 +70,15 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 - **修改練習參考解（`02-answer`）**：
   - **必然成立（不變量）**：印出 `Environment.ProcessorCount`，並輸出 `Job #0` 至 `Job #5` 各自完整的 `Step 1/3`、`Step 2/3`、`Step 3/3`（共 18 筆步驟輸出），每個 Job 內部步驟順序必為 `1 -> 2 -> 3`。
   - **非決定性觀察**：跨 Job 的步驟交錯順序與 `Thread #` 每次執行可能不同。
+
+## 範例預期輸出特徵（單元 03）
+
+- **純讀取 vs 共享計數器 `count++`（`03` 示範 1）**：
+  - **必然成立（不變量）**：純讀取常數檢查必為 `True`；4 條任務各累加 100,000 次（預期 400,000）的實際結果必然 `<= 400,000`。
+  - **非決定性觀察**：在多核心環境下通常會明顯小於 `400,000`（出現數萬至數十萬次遺失更新），實際數值每次執行可能不同。
+- **轉帳重複扣款重現（`03` 示範 2）**：
+  - **必然成立（不變量）**：3 筆並行請求全部結束後，最終 `IsDone` 必為 `True`。
+  - **非決定性觀察**：因檢查 `if (!IsDone)` 與寫回 `IsDone = true` 之間有 50 ms 模擬延遲，在一般多核心開發機上會穩定觀察到多條執行緒同時讀到 `IsDone == false`，造成實際轉帳次數為 `3` 次（大於預期的 `1` 次），且請求完成順序與 `Thread #` 每次可能不同。
+- **修改練習參考解（`03-answer`）**：
+  - **必然成立（不變量）**：印出 4 筆請求的追蹤紀錄與最終 `IsDone = True`，每筆請求讀到的唯讀金額必一致為 `NT$500`。
+  - **非決定性觀察**：搭配 4 條並行請求與 50 ms 延遲，通常會觀察到全部 4 條請求都讀到 `IsDone=False` 並重複轉帳 4 次（總金額 `NT$2,000`），實際交錯順序與 `Thread #` 每次可能不同。

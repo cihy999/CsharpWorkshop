@@ -1,6 +1,6 @@
 # 03: 為什麼多條執行緒同時改同一筆資料會出錯？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 完成單元 03 的教材、示範、互動短課程與速查頁，透過最小計數器與來源教材的轉帳 `IsDone` 案例重現 Race Condition，並引導學會盤點共享寫入狀態與界定臨界區段（Critical Section）。
@@ -53,3 +53,8 @@ Blocked by: 02
 ## Comments
 
 - 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`。
+- 2026-12-19：認領並完成單元 03 備課（狀態維持 `claimed`，尚未執行最後驗收結案）。
+  - 已擴充共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（新增 `RaceConditionAndCriticalSection.cs`，更新 `Program.cs` 與 `README.md` 支援 `03` 與 `03-answer`），並於 `course/03-race-condition-and-critical-section/` 建立單元 03 教材（`race-condition-and-critical-section.md`、`lessons/0001-race-condition-and-critical-section.html`、`reference/race-condition-and-critical-section.html`、`MISSION.md`、`NOTES.md`、`RESOURCES.md`），沿用 `course/assets/`。
+  - **建置與程式執行檢查（通過）**：`dotnet build` 0 警告 0 錯誤；已從 repo 根目錄與專案目錄實測預設入口、`03` 與 `03-answer`。實測示範 1 純讀取一致為 `True`，4 條任務各累加 100,000 次（預期 400,000）實測結果為 `306,374`（遺失更新 93,626 次）；示範 2 轉帳 3 筆並行請求在 50 ms 模擬延遲下穩定重現重複轉帳 3 次（共 NT$3,000，最終 `IsDone = True`）；`03-answer` 4 筆並行請求穩定重現重複轉帳 4 次（共 NT$2,000，唯讀金額皆為 NT$500，最終 `IsDone = True`）。
+  - **互動邏輯與本機連結檢查（通過）**：Node.js 驗證 `lessons/0001-race-condition-and-critical-section.html` 全數 4 組測驗表單（3 組單選正誤／未作答＋1 組 `R W W R` 共享狀態盤點填空，含空白／逗號／頓號／換行與大小寫容錯，共 13 項斷言）；檢查 7 份 HTML／Markdown 共 22 處本機連結與錨點全數有效。
+  - **未執行項目**：本輪未在實際瀏覽器開啟 HTML 進行視覺排版與手動點擊檢查（待學生上課／最後驗收時確認）。本單元維持暫存教材，未加入根目錄 `README.md` 正式索引。

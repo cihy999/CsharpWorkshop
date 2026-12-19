@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>競態條件與臨界區段速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1>競態條件與臨界區段速查</h1>
+    <p class="meta">.NET 10 · 查證日期 2026-12-19</p>
+    <nav>
+      <a href="../lessons/0001-race-condition-and-critical-section.html#shared-state">回到單元 03 課程</a>
+      <a href="../race-condition-and-critical-section.md">Markdown 講義</a>
+      <a href="../../02-concurrency-models-and-context-switching/reference/concurrency-models-and-context-switching.html">單元 02 速查表</a>
+    </nav>
+  </header>
+
+  <h2>快速判準：共享狀態盤點</h2>
+  <table>
+    <thead>
+      <tr><th>存取型態</th><th>執行緒安全性</th><th>常見範例</th><th>處理策略</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>純讀取（Read-only / Immutable）</strong></td>
+        <td>通常安全</td>
+        <td><code>const</code>、建構後不變的 <code>readonly</code> 欄位或唯讀屬性</td>
+        <td>不需加鎖；優先以不可變設計減少共享寫入</td>
+      </tr>
+      <tr>
+        <td><strong>共享寫入（新增／更新／刪除）</strong></td>
+        <td><strong>預設不安全</strong></td>
+        <td>共享計數器 <code>count++</code>、旗標 <code>IsDone</code>、餘額與庫存</td>
+        <td>界定臨界區段並套用同步機制（單元 04 <code>lock</code>）</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>兩大典型競態條件模式</h2>
+  <table>
+    <thead>
+      <tr><th>模式</th><th>看似單純的寫法</th><th>底層可被打斷的步驟</th><th>典型後果</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Read-Modify-Write</strong></td>
+        <td><code>sharedCount++</code></td>
+        <td>① 讀取舊值 → ② 暫存器加 1 → ③ 寫回記憶體</td>
+        <td>兩條執行緒讀到同一個舊值並先後寫回，造成<strong>遺失更新（Lost Update）</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Check-Then-Act</strong></td>
+        <td><code>if (!IsDone) { Transfer(); IsDone = true; }</code></td>
+        <td>① 檢查 <code>IsDone == false</code> → ② 執行轉帳 → ③ 寫回 <code>IsDone = true</code></td>
+        <td>在寫回 <code>true</code> 前其他執行緒也通過檢查，造成<strong>重複扣款／重複發放</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>界定臨界區段（Critical Section）三原則</h2>
+  <pre><code>// 1. 純讀取或區域準備工作可留在外面
+int amount = TransferAmount;
+
+// 2. --- Critical Section Start ---（從「檢查條件」開始）
+if (!IsDone)
+{
+    ExecuteTransfer(amount);
+    IsDone = true;
+}
+// 3. --- Critical Section End ---（到「狀態寫回完成」結束）</code></pre>
+  <ul>
+    <li><strong>起點要早到「檢查條件」</strong>：Check-Then-Act 不能只保護寫回旗標那一行，否則仍會同時放行多條執行緒。</li>
+    <li><strong>終點要涵蓋所有相關狀態更新</strong>：確保下一個進入臨界區段的執行緒一定看到更新後的最新狀態。</li>
+    <li><strong>無關工作留在外面</strong>：不把純讀取常數或與共享狀態無關的運算硬塞進臨界區段，減少後續加鎖的等待時間。</li>
+  </ul>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>競態條件（Race Condition）</td><td>多條執行緒同時存取並修改共享資源時，最終結果取決於不可預測的排程與交錯順序而產生錯誤的現象。</td></tr>
+      <tr><td>遺失更新（Lost Update）</td><td>兩條以上執行緒讀到同一個舊值並各自計算寫回，導致其中一方的修改被另一方覆蓋消失。</td></tr>
+      <tr><td>Check-Then-Act</td><td>「先檢查共享狀態，再根據檢查結果執行動作並更新狀態」的模式；若未整體同步，極易重複觸發動作。</td></tr>
+      <tr><td>臨界區段（Critical Section）</td><td>存取或修改共享資源、同一時間只能允許單一執行緒進入執行的程式區塊。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見誤區</h2>
+  <ul>
+    <li><strong>誤以為「一行 C# 就是原子操作」</strong>：<code>count++</code> 在多數硬體架構下是讀取、加一、寫回三個步驟，會被上下文切換打斷。</li>
+    <li><strong>誤以為「本機測試沒出錯就是安全」</strong>：競態條件具非決定性；單人操作或無延遲時不易撞車，上線高並發才會爆發。</li>
+    <li><strong>誤以為「只保護 <code>IsDone = true</code> 就夠了」</strong>：沒有把 <code>if (!IsDone)</code> 檢查一起納入臨界區段，依然會發生重複轉帳。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/synchronizing-data-for-multithreading">Synchronizing Data for Multithreading</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/overview-of-synchronization-primitives">Overview of Synchronization Primitives</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">Managed Threading Best Practices</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.interlocked?view=net-10.0">System.Threading.Interlocked (.NET 10)</a>
+    </p>
+    <p><a href="../lessons/0001-race-condition-and-critical-section.html#change">回到修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

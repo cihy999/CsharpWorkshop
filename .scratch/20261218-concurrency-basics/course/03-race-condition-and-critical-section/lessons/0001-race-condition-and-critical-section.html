@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>03 · 為什麼多條執行緒同時改同一筆資料會出錯？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 03</div>
+    <h1>共享寫入遇上上下文切換，<br>看似單純的檢查也會重複扣款。</h1>
+    <p>這一課承接單元 02 的時間切片與上下文切換：透過計數器 <code>count++</code> 與轉帳 <code>IsDone</code> 兩個案例重現競態條件（Race Condition），並學會盤點共享寫入狀態與界定臨界區段（Critical Section）。</p>
+    <p class="meta">約 12 分鐘 · .NET 10 · 單元 03 備課完成（待驗收） · 來源查證 2026-12-19</p>
+    <nav>
+      <a href="#shared-state">純讀取 vs 共享寫入</a>
+      <a href="#check-then-act">轉帳重複扣款重現</a>
+      <a href="#critical-section">界定臨界區段</a>
+      <a href="#predict">預測與盤點</a>
+      <a href="#change">修改練習</a>
+      <a href="../reference/race-condition-and-critical-section.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="shared-state">
+    <h2>01 / 純讀取通常安全，共享寫入才會引爆競態條件</h2>
+    <p>.NET 型別預設<strong>不是</strong>執行緒安全的，但不是所有「被多條執行緒共享的資料」都會出錯，關鍵在於<strong>有沒有任何執行緒會修改它</strong>。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/synchronizing-data-for-multithreading">官方：Synchronizing Data for Multithreading</a></p>
+    <table>
+      <thead>
+        <tr><th>存取型態</th><th>是否會衝突？</th><th>說明</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>純讀取（Read-only）</strong></td>
+          <td>通常安全</td>
+          <td>常數或建立後不再修改的唯讀設定，多條執行緒同時讀到的都是同一份一致的值。</td>
+        </tr>
+        <tr>
+          <td><strong>共享寫入（新增／更新／刪除）</strong></td>
+          <td><strong>會衝突</strong></td>
+          <td>只要涉及寫入，多條執行緒交錯執行時就可能讀到過期值或彼此覆蓋寫入結果。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">官方：Threading Best Practices</a></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p>最經典的陷阱是 <code>sharedCount++</code>：在 C# 看起來只有一行，但在多數 CPU 架構下，它其實是三步驟的 <strong>Read-Modify-Write（讀取 → 加一 → 寫回）</strong>，並非不可分割的原子操作。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.interlocked?view=net-10.0">官方：Interlocked（非原子遞增說明）</a></p>
+    <pre><code>int sharedCount = 0;
+Task[] tasks = new Task[4];
+
+for (int i = 0; i &lt; 4; i++)
+{
+    tasks[i] = Task.Run(() =&gt;
+    {
+        for (int step = 0; step &lt; 100_000; step++)
+        {
+            sharedCount++; // 實際執行：① 讀取 → ② 加一 → ③ 寫回
+        }
+    });
+}
+Task.WaitAll(tasks); // 預期 400,000，實測通常明顯小於 400,000</code></pre>
+    <p class="callout"><strong>為什麼會變少？</strong> 當執行緒 A 讀到 <code>10</code>、還沒寫回 <code>11</code> 時，執行緒 B 也讀到 <code>10</code>；兩條執行緒各自算出 <code>11</code> 並寫回記憶體，其中一次累加就被覆蓋掉（<strong>遺失更新，Lost Update</strong>）。</p>
+
+    <form data-answer="b" data-feedback="count++ 在底層會拆成讀取、加一、寫回三個步驟；多條執行緒交錯讀到同一個舊值並各自寫回，就會互相覆蓋造成遺失更新。">
+      <fieldset>
+        <legend>小測驗 1：4 條執行緒各執行 10 萬次 <code>sharedCount++</code>，為什麼最後總數常小於 40 萬？</legend>
+        <label><input type="radio" name="counter-race" value="a">因為 <code>Task.Run</code> 會自動略過部分迴圈迭代不執行</label>
+        <label><input type="radio" name="counter-race" value="b">因為遞增拆成讀改寫三步，交錯寫回會互相覆蓋</label>
+        <label><input type="radio" name="counter-race" value="c">因為 <code>int</code> 在多執行緒下無法超過二十萬上限</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="check-then-act">
+    <h2>02 / Check-Then-Act 交錯：轉帳 <code>IsDone</code> 為什麼會重複扣款？</h2>
+    <p>實務上更危險的是 <strong>Check-Then-Act（先檢查條件，再執行動作並更新旗標）</strong>。以來源教材的 <code>Transaction</code> 類別為例：假設使用者在畫面上連點 3 次「確認轉帳」，3 個並行任務幾乎同時呼叫 <code>Transfer()</code>：</p>
+    <pre><code>public class UnsafeTransaction
+{
+    public int TransferAmount { get; } = 1_000; // 純讀取（唯讀）
+    public bool IsDone { get; private set; }    // 共享寫入狀態
+
+    public void Transfer(int requestId)
+    {
+        if (!IsDone) // ① Check：檢查是否還沒轉帳
+        {
+            Thread.Sleep(50); // 模擬轉帳處理耗時（放大交錯視窗）
+            Console.WriteLine($"[請求 #{requestId}] 完成轉帳 NT${TransferAmount:N0}！");
+            IsDone = true; // ② Act &amp; Update：標記為已完成
+        }
+    }
+}</code></pre>
+    <p>（註：完整示範程式 <code>03</code> 會額外印出 <code>Thread #</code> 並用每筆請求獨立槽位統計實際轉帳次數，以便精準觀測重複扣款。）</p>
+
+    <table>
+      <thead>
+        <tr><th>時間</th><th>請求 #1（執行緒 A）</th><th>請求 #2（執行緒 B）</th><th>請求 #3（執行緒 C）</th><th><code>IsDone</code></th></tr>
+      </thead>
+      <tbody>
+        <tr><td>T1</td><td>檢查 <code>!IsDone</code> → 通過</td><td>—</td><td>—</td><td><code>false</code></td></tr>
+        <tr><td>T2</td><td>處理轉帳中（尚未設 <code>true</code>）</td><td>檢查 <code>!IsDone</code> → 通過</td><td>—</td><td><code>false</code></td></tr>
+        <tr><td>T3</td><td>處理轉帳中</td><td>處理轉帳中</td><td>檢查 <code>!IsDone</code> → 通過</td><td><code>false</code></td></tr>
+        <tr><td>T4</td><td>扣款並寫回 <code>IsDone = true</code></td><td>扣款並寫回 <code>IsDone = true</code></td><td>扣款並寫回 <code>IsDone = true</code></td><td><code>true</code></td></tr>
+      </tbody>
+    </table>
+
+    <form data-answer="a" data-feedback="雖然最後 IsDone 確實變成 true，但在首條執行緒寫回 true 之前，其他執行緒已經同時讀到 false 並通過 if (!IsDone) 檢查。">
+      <fieldset>
+        <legend>小測驗 2：<code>Transaction.Transfer()</code> 執行完後 <code>IsDone</code> 確實是 <code>true</code>，為什麼仍發生 3 次重複轉帳？</legend>
+        <label><input type="radio" name="check-then-act" value="a">其他執行緒在設為 <code>true</code> 前已同時通過條件檢查</label>
+        <label><input type="radio" name="check-then-act" value="b">因為 <code>bool</code> 屬性在多執行緒下永遠只能讀到假值</label>
+        <label><input type="radio" name="check-then-act" value="c">因為 <code>Thread.Sleep</code> 會把已設好的 <code>true</code> 重置回假</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="critical-section">
+    <h2>03 / 界定臨界區段（Critical Section）的邊界</h2>
+    <p>依 Microsoft Learn〈Overview of Synchronization Primitives〉，<strong>臨界區段（Critical Section）</strong>是指「存取或更新共享資源、同一時間只能允許單一執行緒進入」的程式區塊。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/overview-of-synchronization-primitives">官方：Overview of Synchronization Primitives</a></p>
+    <ul>
+      <li><strong>第一步：盤點共享狀態</strong>——區分哪些是純讀取（如 <code>TransferAmount</code>），哪些會被修改（如 <code>IsDone</code>）。</li>
+      <li><strong>第二步：劃定不可交錯邊界</strong>——在 Check-Then-Act 情境下，臨界區段<strong>必須從 <code>if (!IsDone)</code> 檢查起，一路包到完成轉帳並設為 <code>IsDone = true</code> 為止</strong>。</li>
+      <li><strong>切勿只包後半段</strong>：如果只保護 <code>IsDone = true</code> 而把 <code>if (!IsDone)</code> 留在外面，多條執行緒還是會同時通過檢查，完全擋不住重複轉帳。</li>
+    </ul>
+    <p class="callout"><strong>先畫準邊界，下一課再加鎖：</strong>本單元刻意先不寫 <code>lock</code> 語法，專注練好「看懂競態條件」與「劃定臨界區段」；單元 04 就會把 <code>lock</code> 套在這裡劃出來的邊界上。</p>
+  </section>
+
+  <section id="predict">
+    <h2>04 / 先預測與盤點，再執行觀察</h2>
+
+    <h3>預測題 A（臨界區段邊界判斷）</h3>
+    <form data-answer="c" data-feedback="臨界區段必須把「檢查 IsDone」、「執行轉帳」與「設為 IsDone = true」包成一個不可交錯的整體；只包其中一行都無法阻止重複進入。">
+      <fieldset>
+        <legend>針對 <code>UnsafeTransaction.Transfer()</code>，哪一個臨界區段範圍才能正確阻止重複轉帳？</legend>
+        <label><input type="radio" name="cs-boundary" value="a">只保護最後一行 <code>IsDone = true</code> 寫入旗標即可</label>
+        <label><input type="radio" name="cs-boundary" value="b">只保護純讀取的 <code>TransferAmount</code> 欄位取值即可</label>
+        <label><input type="radio" name="cs-boundary" value="c">從 <code>if (!IsDone)</code> 檢查一路包到 <code>IsDone = true</code> 為止</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+
+    <h3>預測題 B（共享狀態盤點）</h3>
+    <p>假設有一個「活動領獎」物件被多條執行緒同時呼叫，請依序判斷下列 4 個成員的存取型態：<code>R</code>（純讀取，通常安全）或 <code>W</code>（共享寫入，須納入臨界區段考量）：</p>
+    <ol>
+      <li><code>public const int MaxBonus = 100;</code>（固定獎勵金額常數）</li>
+      <li><code>public bool IsClaimed { get; set; }</code>（領獎完成旗標）</li>
+      <li><code>public int RemainingStock { get; set; }</code>（剩餘獎品庫存，每次領取減 1）</li>
+      <li><code>public string EventName { get; }</code>（建構子初始化後不再修改的活動名稱）</li>
+    </ol>
+    <form data-expected="R W W R" data-feedback="1. const 常數＝純讀取（R）；2. IsClaimed 會被改寫＝共享寫入（W）；3. RemainingStock 會遞減＝共享寫入（W）；4. 只讀 EventName＝純讀取（R）。">
+      <label for="state-inventory">依 1 到 4 的順序輸入四個代號（可用空格、逗號或換行分隔）：</label>
+      <textarea id="state-inventory" spellcheck="false" placeholder="例如：R W W R"></textarea>
+      <button type="submit">核對盤點</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <h3>實際執行觀察</h3>
+    <p>切到共用範例專案 <code>course/sample/ConcurrencyBasicsTutorial</code> 執行單元 03：</p>
+    <pre><code>dotnet run -- 03</code></pre>
+    <p>或從 repo 根目錄執行：</p>
+    <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03</code></pre>
+    <details>
+      <summary>展開核對：實測輸出特徵（不變量 vs 非決定性）</summary>
+      <pre><code>=== 示範 1：共享狀態對照——純讀取（安全） vs 共享寫入 count++（遺失更新） ===
+純讀取檢查（4 條任務讀取共享常數 100,000）：全部一致 = True
+共享寫入計數器（4 條任務各累加 100,000 次）：
+  預期總數：400,000
+  實際結果：306,374
+  遺失更新：93,626 次
+
+=== 示範 2：轉帳重複扣款重現（Transaction.IsDone Check-Then-Act） ===
+模擬使用者連續快速點擊 3 次轉帳（單筆金額 NT$1,000，未加鎖）：
+  [請求 #3] Thread #07 讀到 IsDone == false，開始處理轉帳...
+  [請求 #2] Thread #08 讀到 IsDone == false，開始處理轉帳...
+  [請求 #1] Thread #04 讀到 IsDone == false，開始處理轉帳...
+  [請求 #1] Thread #04 完成轉帳 NT$1,000！
+  [請求 #2] Thread #08 完成轉帳 NT$1,000！
+  [請求 #3] Thread #07 完成轉帳 NT$1,000！
+統計結果：預期轉帳 1 次（NT$1,000），實際轉帳 3 次（共 NT$3,000），最終 IsDone = True。</code></pre>
+      <ul>
+        <li><strong>必然成立（不變量）</strong>：純讀取檢查必為 <code>True</code>；計數器實際結果必然 <code>&lt;= 400,000</code>；轉帳示範結束後最終 <code>IsDone</code> 必為 <code>True</code>。</li>
+        <li><strong>非決定性觀察</strong>：計數器每次遺失的次數不同；轉帳示範中 3 條請求的交錯順序與 <code>Thread #</code> 每次可能不同，但在 50 ms 模擬延遲下會穩定重現重複轉帳（大於 1 次）。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="change">
+    <h2>05 / 修改練習與解釋題</h2>
+    <p>下面這段程式在「單次點擊、0 延遲」測試時看起來完全正常，完全看不出競態條件：</p>
+    <pre><code>const int clickCount = 1;
+const int processingDelayMs = 0;
+
+UnsafeTransaction transaction = new UnsafeTransaction(
+    transferAmount: 500,
+    processingDelayMs: processingDelayMs,
+    maxRequests: clickCount);
+
+// 請修改為：
+// 1. 啟動 4 條並行請求（clickCount = 4）並將模擬處理延遲改為 50 ms
+// 2. 在檢查處印出 ThreadId、唯讀金額 TransferAmount 與當下讀到的 IsDone
+// 3. 用註解 // --- Critical Section Start / End --- 標出不可交錯的臨界區段邊界</code></pre>
+
+    <h3>解釋題（請先口頭或筆記回答，再展開判準）</h3>
+    <ol>
+      <li>為什麼上面那段程式在 <code>clickCount = 1</code>、<code>processingDelayMs = 0</code> 時測不出問題，卻不能代表它「執行緒安全」？</li>
+      <li>在 <code>TransferWithTrace</code> 中，為什麼 <code>TransferAmount</code> 不會因為多條執行緒同時存取而出錯，但 <code>IsDone</code> 卻會？臨界區段該從哪一行開始、到哪一行結束？</li>
+    </ol>
+
+    <details>
+      <summary>展開解答：解釋題判準與可執行修改參考解（<code>03-answer</code>）</summary>
+      <h4>解釋題判準</h4>
+      <ul>
+        <li><strong>第 1 題判準</strong>：須指出競態條件需同時具備「多條執行緒並行存取共享寫入狀態」與「在狀態寫回前發生交錯／上下文切換」。單一請求或極短執行視窗只是降低了撞車機率，並未消除 Check-Then-Act 的結構缺陷。</li>
+        <li><strong>第 2 題判準</strong>：須區分 <code>TransferAmount</code> 屬於建立後不修改的<strong>純讀取</strong>狀態（安全），而 <code>IsDone</code> 屬於會被讀寫的<strong>共享寫入</strong>狀態（危險）；並明確指出臨界區段必須涵蓋「讀取並檢查 <code>IsDone</code> → 執行轉帳 → 寫回 <code>IsDone = true</code>」整段流程，不能只包最後寫回。</li>
+      </ul>
+      <h4>可執行參考解關鍵片段</h4>
+      <pre><code>const int clickCount = 4;
+const int processingDelayMs = 50;
+
+// 每個請求進入 TransferWithTrace 時：
+int tid = Environment.CurrentManagedThreadId;
+int amountSnapshot = TransferAmount; // 純讀取共享設定
+
+// --- Critical Section Start（必須包含檢查、轉帳處理與旗標寫回）---
+bool observedIsDone = IsDone;
+Console.WriteLine($"  [請求 #{requestId}] Thread #{tid:D2} 進入檢查 | 唯讀金額=NT${amountSnapshot:N0} | 當下讀到 IsDone={observedIsDone}");
+
+if (!observedIsDone)
+{
+    if (_processingDelayMs &gt; 0) Thread.Sleep(_processingDelayMs);
+    _executedByRequest[requestId - 1] = true;
+    IsDone = true;
+    Console.WriteLine($"  [請求 #{requestId}] Thread #{tid:D2} 執行轉帳 NT${amountSnapshot:N0} 並寫回 IsDone=true");
+}
+// --- Critical Section End ---</code></pre>
+      <p>執行參考解驗證：</p>
+      <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03-answer</code></pre>
+      <p>實測參考輸出特徵：4 筆請求讀到的唯讀金額皆為 <code>NT$500</code>，且在 50 ms 延遲視窗下皆讀到 <code>IsDone=False</code>，最終統計為「預期轉帳 1 次（NT$500），實際轉帳 4 次（共 NT$2,000），最終 IsDone = True」。</p>
+    </details>
+  </section>
+
+  <footer>
+    <p><strong>建議優先閱讀官方來源：</strong><a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/synchronizing-data-for-multithreading">Microsoft Learn：Synchronizing Data for Multithreading</a>（完整說明 .NET 共享資料同步與執行緒安全基礎）。</p>
+    <p>延伸導覽：<a href="../reference/race-condition-and-critical-section.html">單元 03 速查表</a> · <a href="../race-condition-and-critical-section.md">Markdown 講義</a> · <a href="../../02-concurrency-models-and-context-switching/lessons/0001-concurrency-models-and-context-switching.html">回顧單元 02</a></p>
+    <p>對 <code>count++</code> 拆解、Check-Then-Act 時序或臨界區段邊界有任何疑問，隨時回到對話視窗問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

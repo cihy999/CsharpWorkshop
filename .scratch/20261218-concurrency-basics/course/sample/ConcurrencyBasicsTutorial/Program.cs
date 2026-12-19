@@ -21,8 +21,14 @@ namespace ConcurrencyBasicsTutorial
                 case "02-answer":
                     ConcurrencyModelsAndContextSwitching.RunExerciseAnswer();
                     break;
+                case "03":
+                    RaceConditionAndCriticalSection.Run();
+                    break;
+                case "03-answer":
+                    RaceConditionAndCriticalSection.RunExerciseAnswer();
+                    break;
                 default:
-                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer");
+                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer");
                     Environment.ExitCode = 1;
                     break;
             }
