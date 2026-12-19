@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>01 · 為什麼 for 迴圈裡啟動 Task.Run 會全部印出同一個值？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 01</div>
+    <h1>閉包捕獲的是變數本身，<br>不是建立當下的值。</h1>
+    <p>這一課只解開一個經典陷阱：為什麼 <code>for</code> 迴圈啟動 <code>Task.Run</code> 會印出重複的 <code>10</code>，以及修正後為什麼順序仍不固定。</p>
+    <p class="meta">約 10 分鐘 · .NET 10 · 教材草稿 · 來源查證 2026-12-19</p>
+    <nav>
+      <a href="#closure">單執行緒閉包</a>
+      <a href="#parallel-trap">並行迴圈陷阱</a>
+      <a href="#predict">預測輸出</a>
+      <a href="#change">修改練習</a>
+      <a href="../reference/captured-variables.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="closure">
+    <h2>01 / 先看單執行緒：這不是多執行緒專屬問題</h2>
+    <p>在引入多執行緒之前，先看一段純單執行緒的程式：我們把 5 個 Lambda 存進 <code>List&lt;Action&gt;</code>，等 <code>for</code> 迴圈跑完後才逐一呼叫。</p>
+    <pre><code>List&lt;Action&gt; buggyActions = new List&lt;Action&gt;();
+for (int i = 0; i &lt; 5; i++)
+{
+    buggyActions.Add(() =&gt; Console.Write($"{i} "));
+}
+
+foreach (Action action in buggyActions)
+{
+    action();
+}</code></pre>
+    <p><code>for (int i = 0; i &lt; 5; i++)</code> 在整個迴圈裡只宣告<strong>同一個</strong>變數 <code>i</code>。根據 C# 規格，Lambda 捕獲（capture）的是<strong>外部變數本身</strong>，而不是建立 Lambda 那一刻的數字副本。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/lambda-expressions#capture-of-outer-variables-and-variable-scope-in-lambda-expressions">官方：Lambda 外部變數捕獲</a></p>
+    <p>等到 <code>for</code> 迴圈結束時，<code>i</code> 已經遞增成 <code>5</code>；之後每個 Lambda 實際執行時，全都去讀那個已經變成 <code>5</code> 的 <code>i</code>。</p>
+
+    <form data-answer="b" data-feedback="Lambda 捕獲的是外部變數 i 本身，直到實際呼叫 action() 時才去讀取 i 當下的最新值。">
+      <fieldset>
+        <legend>小測驗：Lambda 何時讀取被捕獲的外部變數 i？</legend>
+        <label><input type="radio" name="capture-timing" value="a">建立 Lambda 當下就先複製一份數值</label>
+        <label><input type="radio" name="capture-timing" value="b">實際執行 Lambda 時才讀取最新數值</label>
+        <label><input type="radio" name="capture-timing" value="c">只有在多執行緒環境才會延後讀取</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+
+    <h3>解法：每次迭代建立獨立的區域暫存變數</h3>
+    <pre><code>List&lt;Action&gt; fixedActions = new List&lt;Action&gt;();
+for (int i = 0; i &lt; 5; i++)
+{
+    int temp = i; // 每次迭代配置獨立的 temp 變數
+    fixedActions.Add(() =&gt; Console.Write($"{temp} "));
+}
+// 依序執行輸出：0 1 2 3 4</code></pre>
+    <p>因為 <code>int temp = i;</code> 寫在 <code>for</code> 的大括號內，每次迭代都會產生一份獨立的變數位置，每個 Lambda 各自指向自己的 <code>temp</code>。</p>
+    <p><strong>順帶對照 <code>foreach</code>：</strong>自 C# 5 起，語言規格已將 <code>foreach</code> 的迭代變數定義為「每次迭代獨立變數」，因此在 <code>foreach</code> 內直接捕獲迭代變數會安全印出 <code>0 1 2 3 4</code>；但 <code>for</code> 迴圈並未改變。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/statements#1395-the-foreach-statement">官方：C# foreach 規格</a></p>
+  </section>
+
+  <section id="parallel-trap">
+    <h2>02 / 換成並行迴圈：為什麼 Task.Run 與 Thread 會重複印出 10？</h2>
+    <p>本單元先用三個最小必要工具啟動並行工作（底層排程細節留待後續單元）：</p>
+    <table>
+      <thead>
+        <tr><th>語法</th><th>本課用途</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>Task.Run(() =&gt; ...)</code></td><td>把工作交給背景執行緒集區執行，回傳代表該工作的 <code>Task</code>。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.run?view=net-10.0">官方</a></td></tr>
+        <tr><td><code>Task.WaitAll(tasks)</code></td><td>讓主執行緒等待陣列內所有 <code>Task</code> 都執行完成。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitall?view=net-10.0">官方</a></td></tr>
+        <tr><td><code>new Thread(() =&gt; ...)</code></td><td>直接建立作業系統執行緒，以 <code>Start()</code> 啟動、<code>Join()</code> 等待。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.thread?view=net-10.0">官方</a></td></tr>
+      </tbody>
+    </table>
+
+    <pre><code>// 陷阱：10 個背景工作全部共享同一個 i
+Task[] buggyTasks = new Task[10];
+for (int i = 0; i &lt; 10; i++)
+{
+    buggyTasks[i] = Task.Run(() =&gt; Console.Write($"{i} "));
+}
+Task.WaitAll(buggyTasks);
+
+// 修正：每次迭代先複製到區域暫存變數
+Task[] fixedTasks = new Task[10];
+for (int i = 0; i &lt; 10; i++)
+{
+    int temp = i;
+    fixedTasks[i] = Task.Run(() =&gt; Console.Write($"{temp} "));
+}
+Task.WaitAll(fixedTasks);</code></pre>
+    <p>主執行緒的 <code>for</code> 迴圈只負責把 10 個工作排出去，極快就跑完，此時 <code>i</code> 已經變成 <code>10</code>。背景執行緒開始執行時讀到的往往都是 <code>10</code>（改用傳統 <code>Thread</code> 也會出現大量重複值）。</p>
+    <p class="callout"><strong>重要提醒：</strong>加上 <code>int temp = i;</code> 修正後，<code>0</code> 到 <code>9</code> 會恰好各出現一次，但<strong>不保證照 <code>0 1 2 ... 9</code> 順序印出</strong>。並行任務的執行先後由 <code>TaskScheduler</code> 與作業系統排程決定。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.taskscheduler?view=net-10.0">官方：TaskScheduler</a></p>
+  </section>
+
+  <section id="predict">
+    <h2>03 / 先預測，再執行</h2>
+    <p>這一步拆成兩題，刻意區分「<strong>固定輸出</strong>」與「<strong>並行不變量</strong>」。先不跑程式，試著預測結果。</p>
+
+    <h3>預測題 A（單執行緒固定輸出）</h3>
+    <pre><code>List&lt;Action&gt; actions = new List&lt;Action&gt;();
+for (int i = 0; i &lt; 5; i++)
+{
+    actions.Add(() =&gt; Console.Write($"{i} "));
+}
+foreach (Action action in actions)
+{
+    action();
+}</code></pre>
+    <form data-expected="5 5 5 5 5" data-feedback="迴圈結束時 i 為 5，5 個 Lambda 共享同一個 i，因此全部輸出 5。">
+      <label for="prediction-single">依序輸入畫面上會印出的 5 個數字（可用空格、逗號或換行分隔）：</label>
+      <textarea id="prediction-single" spellcheck="false" placeholder="例如：0 1 2 3 4"></textarea>
+      <button type="submit">核對預測</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <h3>預測題 B（並行不變量判斷）</h3>
+    <form data-answer="c" data-feedback="使用區域暫存變數後，每個任務捕獲各自獨立的 temp，因此 0..9 必然各出現一次；但 TaskScheduler 不保證執行順序。">
+      <fieldset>
+        <legend>將 Task.Run 迴圈（i = 0..9）修正為 <code>int temp = i;</code> 後，哪一項結果「必然成立」？</legend>
+        <label><input type="radio" name="invariant" value="a">必定嚴格依序印出 0 1 2 3 4 5 6 7 8 9</label>
+        <label><input type="radio" name="invariant" value="b">仍然可能因為多執行緒而重複印出數個 10</label>
+        <label><input type="radio" name="invariant" value="c">0 到 9 恰好各出現一次，但先後順序不固定</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <details>
+      <summary>預測題解答與實測輸出說明</summary>
+      <p><strong>預測題 A 固定輸出：</strong></p>
+      <pre>5 5 5 5 5</pre>
+      <p><strong>預測題 B 正解（選項 C）：</strong><code>0..9</code> 恰好各出現一次，不會再出現 <code>10</code> 或重複值，但順序每次執行可能不同。例如某次實測 <code>dotnet run -- 01</code> 觀察到的並行輸出：</p>
+      <pre>Task.Run 陷阱（直接捕獲 i）：10 10 10 10 10 10 10 10 10 10
+Task.Run 修正（var temp = i）：0 4 5 6 7 8 9 1 2 3</pre>
+      <p>你機器上跑出來的順序很可能與上面不同，這是正常現象；核對時請檢查「是否 0～9 恰好各一個」。</p>
+    </details>
+
+    <h3>執行真正的 C# 範例</h3>
+    <p>開啟終端機，切到 <code>.scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial</code> 執行：</p>
+    <pre><code>dotnet run -- 01</code></pre>
+    <p>完整示範會一次印出「單執行緒對照（含 <code>foreach</code>）」、「<code>Task.Run</code> 陷阱與修正」與「<code>Thread</code> 陷阱與修正」三段。多執行兩三次，觀察修正版的順序變化。<a href="../../sample/ConcurrencyBasicsTutorial/README.md">完整專案說明與 repo 根目錄執行指令</a></p>
+  </section>
+
+  <section id="change">
+    <h2>04 / 自己改一次</h2>
+    <p>下面這段程式原本想派發 6 筆獨立工作（<code>Job #0</code> 到 <code>Job #5</code>），但因為直接捕獲 <code>i</code> 而出錯：</p>
+    <pre><code>const int jobCount = 6;
+Task[] tasks = new Task[jobCount];
+
+for (int i = 0; i &lt; jobCount; i++)
+{
+    tasks[i] = Task.Run(() =&gt;
+    {
+        Console.WriteLine($"Job #{i} 執行完成");
+    });
+}
+
+Task.WaitAll(tasks);</code></pre>
+    <p>請完成兩件事：</p>
+    <ol>
+      <li>指出這段程式會出什麼錯，以及為什麼。</li>
+      <li>修改這段迴圈，讓 <code>Job #0</code> 到 <code>Job #5</code> 必然各自執行一次，再透過專案核對結果。</li>
+    </ol>
+
+    <details>
+      <summary>修改題參考解</summary>
+      <pre><code>const int jobCount = 6;
+Task[] tasks = new Task[jobCount];
+
+for (int i = 0; i &lt; jobCount; i++)
+{
+    int jobId = i; // 每次迭代建立獨立的區域暫存變數
+    tasks[i] = Task.Run(() =&gt;
+    {
+        Console.WriteLine($"Job #{jobId} 執行完成");
+    });
+}
+
+Task.WaitAll(tasks);</code></pre>
+      <p>修正後 <code>Job #0</code> 至 <code>Job #5</code> 必然恰好各印出一次（順序由排程決定，不固定），不會出現 <code>Job #6</code> 或重複編號。</p>
+      <p>專案已內建可執行的獨立參考解，可直接執行觀察：<code>dotnet run -- 01-answer</code></p>
+    </details>
+
+    <h3>合上教材，用自己的話說</h3>
+    <p>試著回答：<strong>「為什麼 <code>for</code> 迴圈裡的 <code>Task.Run</code> 會全部印出同一個值？加上 <code>var temp = i;</code> 解決了什麼、又沒有解決什麼？」</strong>歡迎把你的解釋貼回聊天，我會依你的說法補充或修正。</p>
+    <details>
+      <summary>解釋題判準</summary>
+      <ul>
+        <li><strong>成因正確</strong>：能指出 Lambda 閉包捕獲的是「變數 <code>i</code> 本身」而非建立當下的值，且這在單執行緒延遲呼叫就會發生，不是多執行緒獨有。</li>
+        <li><strong>修正原理正確</strong>：能說明 <code>var temp = i;</code> 在每次迭代建立獨立變數，讓各任務各自捕獲不同的變數位置，因此 0..N-1 必然不重複且不遺漏。</li>
+        <li><strong>邊界清楚</strong>：能主動指出修正後仍<strong>不保證輸出順序</strong>，順序由 <code>TaskScheduler</code>／系統排程決定。</li>
+      </ul>
+    </details>
+
+    <p class="callout">稍後或隔天，試著不看教材寫一次「單執行緒 <code>List&lt;Action&gt;</code> 重現閉包捕獲 → 用區域暫存變數修正」。忘記細節時再翻速查表。</p>
+  </section>
+
+  <footer>
+    <p>主要官方閱讀：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/lambda-expressions#capture-of-outer-variables-and-variable-scope-in-lambda-expressions">Microsoft Learn：Lambda 外部變數捕獲與範圍</a>，先看規則清單即可。</p>
+    <nav>
+      <a href="../reference/captured-variables.html#glossary">語法與用語速查</a>
+      <a href="../captured-variables.md">單元 01 Markdown 講義</a>
+      <a href="../../sample/ConcurrencyBasicsTutorial/README.md">共用範例專案說明</a>
+    </nav>
+    <p>任何一行不清楚，都可以回聊天問講師。此頁的練習只在當下顯示回饋，不會儲存作答，重新整理即清除。</p>
+  </footer>
+</main>
+</body>
+</html>

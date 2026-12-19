@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>捕獲變數與並行迴圈速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1>捕獲變數與並行迴圈速查</h1>
+    <p class="meta">.NET 10 · C# 5+ · 查證日期 2026-12-19</p>
+    <nav>
+      <a href="../lessons/0001-captured-variables.html#closure">回到單元 01 課程</a>
+      <a href="../captured-variables.md">Markdown 講義</a>
+    </nav>
+  </header>
+
+  <h2>核心原則</h2>
+  <p>Lambda 閉包捕獲的是<strong>外部變數本身</strong>，不是建立當下的值快照。只要 Lambda 延後執行（無論單執行緒集合或背景執行緒），執行時都會讀到該變數當下的最新值。</p>
+
+  <h2>三種寫法對照</h2>
+  <table>
+    <thead>
+      <tr><th>寫法</th><th>變數配置</th><th>延遲／並行結果</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>for (int i = 0; i &lt; 10; i++)</code><br>直接捕獲 <code>i</code></td>
+        <td>整個迴圈共享同一個 <code>i</code></td>
+        <td>陷阱：常全部印出 <code>10</code> 或大量重複值</td>
+      </tr>
+      <tr>
+        <td><code>for</code> 內宣告 <code>int temp = i;</code><br>捕獲 <code>temp</code></td>
+        <td>每次迭代建立獨立 <code>temp</code></td>
+        <td>正確：<code>0..9</code> 各出現一次（並行時順序不固定）</td>
+      </tr>
+      <tr>
+        <td><code>foreach (int n in items)</code><br>捕獲 <code>n</code>（C# 5+）</td>
+        <td>每次迭代建立獨立迭代變數</td>
+        <td>正確：各元素皆出現一次（並行時順序不固定）</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>標準修正範本</h2>
+  <pre><code>Task[] tasks = new Task[10];
+for (int i = 0; i &lt; 10; i++)
+{
+    int temp = i; // 每次迭代建立獨立區域變數
+    tasks[i] = Task.Run(() =&gt; Console.Write($"{temp} "));
+}
+Task.WaitAll(tasks); // 等待所有背景工作完成</code></pre>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>捕獲變數（Captured Variable）</td><td>被 Lambda 或匿名函式參考到的外部變數；其生命週期會延長至委派可被回收為止。</td></tr>
+      <tr><td>閉包（Closure）</td><td>Lambda 與它所捕獲的外部變數環境的組合。</td></tr>
+      <tr><td><code>Task.Run</code></td><td>將委派排入預設 ThreadPool 背景執行，回傳 <code>Task</code>。</td></tr>
+      <tr><td><code>Task.WaitAll</code></td><td>封鎖呼叫執行緒，直到所有指定的 <code>Task</code> 完成。</td></tr>
+      <tr><td><code>TaskScheduler</code></td><td>負責將 <code>Task</code> 排程到執行緒的元件；不保證並行任務依建立順序執行。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見邊界與誤區</h2>
+  <ul>
+    <li><strong>誤以為只有多執行緒會踩坑</strong>：單執行緒把 Lambda 存進 <code>List&lt;Action&gt;</code> 再事後呼叫，一樣會全部讀到迴圈結束值。</li>
+    <li><strong>誤以為修正後就會照順序印出</strong>：<code>var temp = i;</code> 只保證每個工作拿到正確的索引值，不保證排程先後順序。</li>
+    <li><strong>誤以為 <code>for</code> 也在 C# 5 改掉了</strong>：C# 5 只改變 <code>foreach</code> 迭代變數的語意，<code>for</code> 迴圈仍共享單一變數。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/lambda-expressions#capture-of-outer-variables-and-variable-scope-in-lambda-expressions">Lambda 變數捕獲</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/statements#1395-the-foreach-statement">C# foreach 規格</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.run?view=net-10.0">Task.Run</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitall?view=net-10.0">Task.WaitAll</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.taskscheduler?view=net-10.0">TaskScheduler</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.thread?view=net-10.0">Thread</a>
+    </p>
+    <p><a href="../lessons/0001-captured-variables.html#change">回到修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

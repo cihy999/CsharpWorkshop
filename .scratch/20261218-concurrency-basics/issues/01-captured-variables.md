@@ -1,6 +1,6 @@
 # 01: 為什麼 `for` 迴圈裡啟動 `Task.Run` 會全部印出同一個值？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 建立本課程共用的 `net10.0` Console 示範專案（`ConcurrencyBasicsTutorial`）與共用 HTML 資源（`course/assets/`），並完成單元 01 的教材、示範、互動短課程與速查頁，解析 Lambda 閉包捕獲變數的機制、並行迴圈陷阱與區域暫存變數解法。
@@ -54,3 +54,8 @@ Blocked by: None
 ## Comments
 
 - 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`；尚未開始備課。
+- 2026-12-19：認領並完成單元 01 備課（狀態維持 `claimed`，尚未執行最後驗收結案）。
+  - 已建立共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（明確 `Program` 與 `static void Main(string[] args)`，含 `01`、`01-answer` 與預設入口）、共用 HTML 資源 `course/assets/`（`course.css`、`quiz.js`），以及單元 01 教材（`captured-variables.md`、`lessons/0001-captured-variables.html`、`reference/captured-variables.html`、`MISSION.md`、`NOTES.md`、`RESOURCES.md`）。
+  - 程式建置與執行檢查（通過，SDK 11.0.101 / `net10.0`）：`dotnet build` 0 警告 0 錯誤；已從 repo 根目錄與專案目錄實測預設入口、`01` 與 `01-answer`，單執行緒固定輸出與並行不變量（`0..9`／`Job #0..#5` 各出現一次且順序不固定）均與教材一致。
+  - 互動邏輯與連結檢查（通過）：Node.js 實測 `quiz.js` 正答、誤答、未作答與空白／逗號／頓號／換行分隔輸入；已檢查全部 7 份 HTML／Markdown 的本機連結與錨點無斷鏈；`teach/SKILL.md` 指紋已核對並記入 `NOTES.md`。
+  - 未執行項目：本輪未在實際瀏覽器開啟 HTML 進行視覺排版與手動點擊檢查（待學生上課／最後驗收時確認）。本單元維持暫存教材，未加入根目錄 `README.md` 正式索引。
