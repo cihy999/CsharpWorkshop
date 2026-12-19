@@ -1,6 +1,6 @@
 # 並發基礎與鎖定安全學習地圖
 
-目前階段：單元 01 已驗收結案；單元 02（[02-concurrency-models-and-context-switching.md](issues/02-concurrency-models-and-context-switching.md)）已解除阻擋，可依指示開始備課。
+目前階段：單元 01、02 已驗收結案；單元 03（[03-race-condition-and-critical-section.md](issues/03-race-condition-and-critical-section.md)）已解除阻擋，可依指示開始備課。
 
 ## Notes
 
@@ -24,6 +24,7 @@
 - **Q6／Deadlock 示範深度（選 A）**：單元 06 提供可觀測且安全退出（具逾時保護）的最小雙鎖互等示範，重點在辨識成因與固定加鎖順序解法。
 - **Q7／工作區與專案命名**：暫存目錄 `.scratch/20261218-concurrency-basics/`、共用專案 `ConcurrencyBasicsTutorial`、未來正式歸檔目標為 `docs/topics/concurrency/` 與 `samples/concurrency/ConcurrencyBasicsTutorial/`。
 - **單元 01 已結案（2026-12-19）**：建立共用 `net10.0` 專案 `ConcurrencyBasicsTutorial`、共用 HTML 資源 `course/assets/`，並完成捕獲變數與並行迴圈陷阱教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 01](issues/01-captured-variables.md)）。
+- **單元 02 已結案（2026-12-19）**：擴充共用專案 `ConcurrencyBasicsTutorial` 支援 `02` 與 `02-answer`，完成 .NET 四大並行模型地圖（CPU vs I/O 負載）與有限核心／時間切片／上下文切換教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 02](issues/02-concurrency-models-and-context-switching.md)）。
 
 ## 完整學習地圖（已確認）
 
