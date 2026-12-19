@@ -85,13 +85,14 @@ private sealed class UnsafeTransaction
     public void TransferWithPractice(int requestId)
     {
         int tid = Environment.CurrentManagedThreadId;
+        // 純讀取，實務上可以移到 // --- Critical Section Start --- 外面
+        int amountSnapshot = TransferAmount;
 
         // --- Critical Section Start ---
         bool observedIsDone = IsDone;
-        int amountSnapshot = TransferAmount;
         Console.WriteLine($"  [請求 #{requestId}] Thread #{tid:D2} 進入檢查 | 唯讀金額=NT${amountSnapshot:N0} | 當下讀到 IsDone={observedIsDone}");
 
-        if (!IsDone)
+        if (!observedIsDone)
         {
             if (_processingDelayMs > 0)
             {
@@ -111,14 +112,22 @@ private sealed class UnsafeTransaction
 }
 ```
 
+> 講師補充：
+>
+> 1. `int amountSnapshot = TransferAmount;` 是純讀取，實務上可以移到 // --- Critical Section Start --- 外面，養成「**臨界區段只放必要範圍、越短越好**」的習慣。
+> 2. 讀了一次 `IsDone` 存成 observedIsDone，之後的 `if (!IsDone)` 改成 `if (!observedIsDone)`，因為未加鎖時兩次讀取之間可能被別條執行緒改寫，造成「log 印出 IsDone=False 卻走進 else」的落差；改用 `if (!observedIsDone)` 後，就能避免觀測值與判斷值不一致。
+
 ---
 
 為什麼上面那段程式在 `clickCount = 1`、`processingDelayMs = 0` 時測不出問題，卻不能代表它「執行緒安全」？
 
 答：因為只有單一執行緒執行，不會有交錯行為。
 
+> 講師補充：
+> 可以順便記住「`processingDelayMs = 0` 即使開多執行緒，也可能只是交錯視窗太短剛好沒撞車——沒重現不等於執行緒安全」。
+
 ---
 
 在 `TransferWithTrace` 中，為什麼 `TransferAmount` 不會因為多條執行緒同時存取而出錯，但 `IsDone` 卻會？臨界區段該從哪一行開始、到哪一行結束？
 
-答：因為 `TransferAmount` 是純讀取，不會被修改，所以不會有交錯行為，但是 `IsDone` 是共享寫入，會被修改，所以會有交錯行為。臨界區段該從 `if (!IsDone)` 檢查開始，到 `IsDone = true` 為止。
+答：多條執行緒同時讀 `TransferAmount` 時，CPU 排程上仍會交錯執行，只是因為沒有人寫入，所以交錯不會造成資料衝突。但 `IsDone` 是共享寫入，會被修改，所以會有交錯行為。臨界區段該從 `if (!IsDone)` 檢查開始，到 `IsDone = true` 為止。
