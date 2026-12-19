@@ -27,8 +27,14 @@ namespace ConcurrencyBasicsTutorial
                 case "03-answer":
                     RaceConditionAndCriticalSection.RunExerciseAnswer();
                     break;
+                case "04":
+                    LockAndAntipatterns.Run();
+                    break;
+                case "04-answer":
+                    LockAndAntipatterns.RunExerciseAnswer();
+                    break;
                 default:
-                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer");
+                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer、04、04-answer");
                     Environment.ExitCode = 1;
                     break;
             }

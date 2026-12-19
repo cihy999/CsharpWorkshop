@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>lock 與鎖定反模式速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1><code>lock</code> 與鎖定反模式速查</h1>
+    <p class="meta">.NET 10 · 查證日期 2026-12-19</p>
+    <nav>
+      <a href="../lessons/0001-lock-and-antipatterns.html#exclusive-lock">回到單元 04 課程</a>
+      <a href="../lock-and-antipatterns.md">Markdown 講義</a>
+      <a href="../../03-race-condition-and-critical-section/reference/race-condition-and-critical-section.html">單元 03 速查表</a>
+    </nav>
+  </header>
+
+  <h2>鎖定物件選型速查（實例鎖 vs 靜態鎖）</h2>
+  <table>
+    <thead>
+      <tr><th>鎖類型</th><th>標準宣告（傳統跨版本）</th><th>保護目標</th><th>多實例影響</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>實例鎖</strong></td>
+        <td><code>private readonly object _locker = new object();</code></td>
+        <td>單一物件實例的欄位／屬性（如 <code>IsDone</code>、<code>Balance</code>）</td>
+        <td>不同實例各有一把鎖，可平行執行、互不阻塞</td>
+      </tr>
+      <tr>
+        <td><strong>靜態鎖</strong></td>
+        <td><code>private static readonly object s_locker = new object();</code></td>
+        <td>整個型別共用的 <code>static</code> 欄位（如全站統計計數器）</td>
+        <td>所有實例共用同一把鎖，確保靜態資料互斥</td>
+      </tr>
+    </tbody>
+  </table>
+  <p><strong>必加 <code>readonly</code>：</strong>確保鎖物件參考建立後不會中途被替換成新實例，避免不同執行緒鎖到不同物件而讓互斥失效。（註：<code>.NET 9+</code> 另提供專用 <code>System.Threading.Lock</code>，將於單元 05 介紹。）</p>
+
+  <h2>三大鎖定反模式對照</h2>
+  <table>
+    <thead>
+      <tr><th>反模式寫法</th><th>根本成因</th><th>典型後果</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>lock (this)</code></td>
+        <td>實例參考公開給呼叫端，外部程式也能寫 <code>lock (obj)</code></td>
+        <td>遭外部鎖定意外阻塞內部方法，甚至演變成 Deadlock</td>
+      </tr>
+      <tr>
+        <td><code>lock (typeof(MyClass))</code></td>
+        <td><code>Type</code> 物件為行程層級的全域共用單例</td>
+        <td>與其他模組或套件意外共用同一把鎖，引發難以追蹤的阻塞／死結</td>
+      </tr>
+      <tr>
+        <td><code>lock ("my-lock")</code></td>
+        <td>CLR <strong>字串留用池（String Intern Pool）</strong>讓相同字串常值指向同一個記憶體物件</td>
+        <td>兩個毫無關聯的類別寫了相同字串常值，其實在搶同一把鎖</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>標準安全寫法模板</h2>
+  <pre><code>public sealed class SafeService
+{
+    private readonly object _instanceLock = new object();
+    private static readonly object s_globalLock = new object();
+    private static int s_totalCount;
+    private bool _isDone;
+
+    public void Execute()
+    {
+        bool executed = false;
+
+        lock (_instanceLock) // 涵蓋完整 Check-Then-Act 臨界區段
+        {
+            if (!_isDone)
+            {
+                // 執行不可交錯的業務處理...
+                _isDone = true;
+                executed = true;
+            }
+        }
+
+        if (executed)
+        {
+            lock (s_globalLock) // 保護靜態共享狀態（不與實例鎖不必要的巢狀嵌套）
+            {
+                s_totalCount++;
+            }
+        }
+    }
+}</code></pre>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>獨佔鎖定（Exclusive Locking）</td><td>同一時間只允許單一執行緒進入臨界區段，其餘執行緒必須排隊等待的同步機制（如 <code>lock</code>／<code>Monitor</code>、<code>Mutex</code>、<code>SpinLock</code>）。</td></tr>
+      <tr><td>非獨佔鎖定（Non-exclusive Locking）</td><td>允許指定上限數量的執行緒同時進入、或允許「多讀單寫」的同步機制（如 <code>SemaphoreSlim</code>、<code>ReaderWriterLockSlim</code>，留待後續課程）。</td></tr>
+      <tr><td>實例鎖 vs 靜態鎖</td><td>實例鎖保護單一實例的狀態（每實例一把）；靜態鎖保護整個型別共用的 <code>static</code> 狀態（全型別一把）。</td></tr>
+      <tr><td>字串留用池（String Intern Pool）</td><td>CLR 維護的內部表格，讓程式碼中相同內容的字串常值共用同一個記憶體物件參考，是 <code>lock("...")</code> 變成全域撞鎖的主因。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見誤區</h2>
+  <ul>
+    <li><strong>用實例鎖去保護 <code>static</code> 欄位</strong>：每個實例各有自己的鎖，不同實例同時改寫同一個靜態欄位時完全沒有互斥效果。</li>
+    <li><strong>忘記在鎖欄位加上 <code>readonly</code></strong>：一旦中途把鎖欄位重新指派為新物件，新舊執行緒會鎖到不同參考，互斥保護就此破功。</li>
+    <li><strong>以為不同類別寫 <code>lock ("key")</code> 彼此獨立</strong>：編譯器與 CLR 字串留用池會讓兩個字串常值指向同一個物件（<code>object.ReferenceEquals</code> 為 <code>True</code>）。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">The lock statement</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/overview-of-synchronization-primitives">Overview of Synchronization Primitives</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">Managed Threading Best Practices</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.string.intern?view=net-10.0">String.Intern (.NET 10)</a>
+    </p>
+    <p><a href="../lessons/0001-lock-and-antipatterns.html#change">回到修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

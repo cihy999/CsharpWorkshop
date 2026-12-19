@@ -22,6 +22,8 @@ dotnet run -- 02
 dotnet run -- 02-answer
 dotnet run -- 03
 dotnet run -- 03-answer
+dotnet run -- 04
+dotnet run -- 04-answer
 ```
 
 ### 從 repo 根目錄執行
@@ -34,6 +36,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 02-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03-answer
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04-answer
 ```
 
 ## 可用選項
@@ -47,6 +51,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | `02-answer` | 單元 02 修改練習參考解 | 將 6 筆工作拆成 3 個分段步驟並印出執行緒 ID 觀察交錯 |
 | `03` | 單元 03：競態條件與臨界區段 | 純讀取 vs 共享計數器 `count++` 遺失更新、轉帳 `IsDone` 重複扣款重現與臨界區段盤點 |
 | `03-answer` | 單元 03 修改練習參考解 | 調整並行請求數與延遲參數以穩定重現 Check-Then-Act 競態條件並標示臨界區段邊界 |
+| `04` | 單元 04：`lock` 與鎖定反模式 | 以 `private readonly object` 修正計數器與轉帳案例、實例鎖 vs 靜態鎖對照、字串留用池與 `lock(this)` 外部干擾實測 |
+| `04-answer` | 單元 04 修改練習參考解 | 將誤用 `lock(this)` 與 `lock("reward-total")` 的領獎金庫改寫為私有 `readonly` 實例鎖與靜態鎖，驗證不受外部鎖定干擾且計數精準 |
 
 ## 範例預期輸出特徵（單元 01）
 
@@ -82,3 +88,15 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 - **修改練習參考解（`03-answer`）**：
   - **必然成立（不變量）**：印出 4 筆請求的追蹤紀錄與最終 `IsDone = True`，每筆請求讀到的唯讀金額必一致為 `NT$500`。
   - **非決定性觀察**：搭配 4 條並行請求與 50 ms 延遲，通常會觀察到全部 4 條請求都讀到 `IsDone=False` 並重複轉帳 4 次（總金額 `NT$2,000`），實際交錯順序與 `Thread #` 每次可能不同。
+
+## 範例預期輸出特徵（單元 04）
+
+- **加鎖後的計數器與轉帳案例（`04` 示範 1）**：
+  - **必然成立（不變量）**：計數器實際結果必精準等於 `400,000`（遺失更新 `0` 次）；連續 3 輪轉帳中，每一輪實際轉帳次數必精準為 `1` 次（共 `NT$1,000`）且最終 `IsDone = True`。
+  - **非決定性觀察**：每一輪哪一個 `請求 #` 與 `Thread #` 最先搶到鎖、其餘請求排隊的順序每次可能不同。
+- **實例鎖 vs 靜態鎖對照（`04` 示範 2）**：
+  - **必然成立（不變量）**：`orderA` 與 `orderB` 各自轉帳次數必為 `1`，全站靜態總轉帳次數必精準為 `2`。
+- **反模式實測（`04` 示範 3）**：
+  - **必然成立（不變量）**：`object.ReferenceEquals(ModuleAlpha.LockKey, ModuleBeta.LockKey)` 必為 `True`；`object.ReferenceEquals(typeof(SafeTransaction), typeof(SafeTransaction))` 必為 `True`；`lock(this)` 示範中 `account.Deposit(100)` 必被迫等待外部鎖釋放（耗時明顯接近或超過 250 ms），最終餘額為 `100`。
+- **修改練習參考解（`04-answer`）**：
+  - **必然成立（不變量）**：`vaultA` 與 `vaultB` 發放次數必各為 `1`、`IsClaimed = True`，靜態 `TotalClaimedCount` 必精準為 `2`；且內部 8 筆領獎流程不因外部持有 `lock(vaultA)` 200 ms 而卡死或被迫等待滿 200 ms。

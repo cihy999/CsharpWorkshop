@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>04 · 怎麼用 lock 保護臨界區段？為什麼不能鎖 this 或字串？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 04</div>
+    <h1>用私有 <code>readonly</code> 鎖住臨界區段，<br>別把鑰匙交給外部程式碼。</h1>
+    <p>這一課承接單元 03 劃好的臨界區段：用 <code>lock</code> 實現獨佔鎖定修正轉帳與計數器案例，區分實例鎖與靜態鎖，並拆解 <code>lock(this)</code>、<code>lock(typeof(...))</code> 與 <code>lock("string")</code> 三大反模式。</p>
+    <p class="meta">約 12 分鐘 · .NET 10 · 單元 04 備課完成（待驗收） · 來源查證 2026-12-19</p>
+    <nav>
+      <a href="#exclusive-lock">獨佔鎖定與修正</a>
+      <a href="#scope-and-readonly">實例鎖 vs 靜態鎖</a>
+      <a href="#antipatterns">三大反模式</a>
+      <a href="#predict">預測與診斷</a>
+      <a href="#change">修改練習</a>
+      <a href="../reference/lock-and-antipatterns.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="exclusive-lock">
+    <h2>01 / 獨佔鎖定與 <code>lock</code>：讓執行緒排隊進出臨界區段</h2>
+    <p>依 Microsoft Learn〈Overview of Synchronization Primitives〉，同步鎖定分為<strong>獨佔鎖定（Exclusive Locking）</strong>（一次只允許 1 條執行緒進入，如 <code>lock</code>／<code>Monitor</code>、<code>Mutex</code>、<code>SpinLock</code>）與<strong>非獨佔鎖定</strong>（允許指定數量並行或讀多寫少，如 <code>SemaphoreSlim</code>，留待後續課程）。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/overview-of-synchronization-primitives">官方：Overview of Synchronization Primitives</a></p>
+    <p>把單元 03 劃定的整個臨界區段放進 <code>lock (_instanceLock)</code>，第一條搶到鎖的執行緒會一路完成檢查、轉帳與設為 <code>IsDone = true</code>，其他執行緒則在門口排隊，輪到自己進入時已讀到 <code>IsDone == true</code>，自然略過重複扣款：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">官方：C# lock statement</a></p>
+    <pre><code>private readonly object _instanceLock = new object();
+public bool IsDone { get; private set; }
+
+public void Transfer(int requestId)
+{
+    lock (_instanceLock) // 獨佔鎖定：同一時間只允許一條執行緒進入
+    {
+        if (!IsDone)
+        {
+            Thread.Sleep(50); // 即使在鎖內耗時，其他執行緒也必須排隊等待
+            ActualTransferCount++;
+            IsDone = true;
+        }
+    } // 離開區塊時自動釋放鎖
+}</code></pre>
+    <p class="callout"><strong>版本預告：</strong>本單元先以跨版本通用的 <code>private readonly object</code> 建立鎖定安全觀念；<code>.NET 9 / .NET 10</code> 新增的專用 <code>System.Threading.Lock</code> 型別將於<strong>單元 05</strong>與底層 <code>Monitor</code> 一併深入比較。</p>
+  </section>
+
+  <section id="scope-and-readonly">
+    <h2>02 / 實例鎖 vs 靜態鎖，以及為什麼一定要 <code>readonly</code></h2>
+    <p>宣告鎖物件時，必須對應它所保護的共享狀態生命週期：<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">官方：Managed Threading Best Practices</a></p>
+    <table>
+      <thead>
+        <tr><th>寫法</th><th>鎖的範圍</th><th>適用情境</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>private readonly object _instanceLock = new object();</code></td>
+          <td><strong>每個實例一把鎖</strong>（實例鎖）</td>
+          <td>保護該實例自己的欄位（如單筆訂單的 <code>IsDone</code>）。不同訂單（<code>orderA</code>、<code>orderB</code>）互不阻塞。</td>
+        </tr>
+        <tr>
+          <td><code>private static readonly object s_globalLock = new object();</code></td>
+          <td><strong>整個型別一把鎖</strong>（靜態鎖）</td>
+          <td>保護跨實例共用的 <code>static</code> 欄位（如全站總轉帳筆數 <code>s_globalTransferCount</code>）。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p><strong>為什麼必須加 <code>readonly</code>？</strong> 因為 <code>lock</code> 鎖的是「物件參考指向的那個實體」，不是欄位名稱。如果沒有 <code>readonly</code> 而在執行中途改指派 <code>_locker = new object();</code>，原本在裡面的執行緒鎖著舊物件、新進來的執行緒鎖著新物件，兩條執行緒就會同時闖入臨界區段，互斥瞬間失效。</p>
+
+    <form data-answer="c" data-feedback="實例鎖是每個物件實例各有一把獨立的鎖，所以 orderA 與 orderB 可以平行處理彼此的轉帳，互不阻塞；只有同時操作同一筆訂單的多條執行緒才會排隊。">
+      <fieldset>
+        <legend>小測驗 1：<code>SafeTransaction</code> 使用實例鎖 <code>private readonly object _instanceLock</code>。當執行緒 A 呼叫 <code>orderA.Transfer()</code>、同時執行緒 B 呼叫 <code>orderB.Transfer()</code>（兩個不同實例）時，會發生什麼事？</legend>
+        <label><input type="radio" name="instance-vs-static" value="a">執行緒 B 必須等待 <code>orderA</code> 釋放鎖才能開始執行</label>
+        <label><input type="radio" name="instance-vs-static" value="b">兩者同時執行會互相覆蓋彼此的 <code>IsDone</code> 實例欄位</label>
+        <label><input type="radio" name="instance-vs-static" value="c">兩者各鎖自己的實例鎖，可平行處理且互不阻塞</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+
+    <form data-answer="a" data-feedback="lock 鎖定的是物件實例本身而非欄位名稱；若欄位非 readonly 而中途被換成新的 object，後續執行緒就會鎖到不同物件而直接闖入臨界區段。">
+      <fieldset>
+        <legend>小測驗 2：為什麼宣告私有鎖物件時，強烈建議加上 <code>readonly</code> 修飾詞？</legend>
+        <label><input type="radio" name="why-readonly" value="a">防止中途重新指派新物件，導致執行緒鎖不同目標</label>
+        <label><input type="radio" name="why-readonly" value="b">因為 C# 語法強制規定非唯讀欄位不能寫進 <code>lock</code></label>
+        <label><input type="radio" name="why-readonly" value="c">加上唯讀才能讓多條執行緒同時進入同個臨界區</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="antipatterns">
+    <h2>03 / 鎖定物件三大反模式：為什麼不能鎖 <code>this</code>、<code>typeof</code> 或字串？</h2>
+    <p>依 Microsoft Learn〈<code>lock</code> statement〉指引，三大反模式的共通致命傷是：<strong>鎖定物件不是類別私有的，外部程式碼也可能拿到同一個物件參考並對它加鎖</strong>。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">官方：lock statement guidelines</a></p>
+    <table>
+      <thead>
+        <tr><th>反模式</th><th>為何能被外部拿到同一參考？</th><th>實務風險</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>lock (this)</code></td>
+          <td>外部呼叫端本來就持有這個物件實例的參考，隨時可能寫 <code>lock (account)</code>。</td>
+          <td>外部加鎖會直接卡住內部方法，甚至與內部形成互相等待的 <strong>Deadlock</strong>。</td>
+        </tr>
+        <tr>
+          <td><code>lock (typeof(MyClass))</code></td>
+          <td><code>Type</code> 物件在整個行程中是全域共用的單例。</td>
+          <td>其他模組或第三方套件若也鎖同一型別，會意外互相阻塞或死結。</td>
+        </tr>
+        <tr>
+          <td><code>lock ("my-lock")</code></td>
+          <td>受 .NET <strong>字串留用池（String Intern Pool）</strong>影響，相同字串常值共用記憶體中同一參考。<a href="https://learn.microsoft.com/en-us/dotnet/api/system.string.intern?view=net-10.0">官方：String.Intern (.NET 10)</a></td>
+          <td>兩個毫不相干的類別寫了相同字串常值，其實鎖到同一把鎖！</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <pre><code>// 字串留用池實測：兩個完全獨立的類別寫相同字串常值
+bool sameRef = object.ReferenceEquals(ModuleAlpha.LockKey, ModuleBeta.LockKey);
+// 結果永遠為 True！兩邊 lock ("my-lock") 其實在搶記憶體裡的同一個物件</code></pre>
+
+    <form data-answer="b" data-feedback="CLR 的字串留用池（String Intern Pool）會讓相同內容的字串常值共用同一個物件參考，因此不同類別寫相同的字串常值其實會鎖到同一把鎖。">
+      <fieldset>
+        <legend>小測驗 3：類別 A 寫了 <code>lock ("sync-key")</code>，毫無關聯的類別 B 也寫了 <code>lock ("sync-key")</code>，為什麼兩邊會意外互相卡住？</legend>
+        <label><input type="radio" name="string-intern" value="a">因為 C# 每次執行 <code>lock</code> 都會停住整個行程所有任務</label>
+        <label><input type="radio" name="string-intern" value="b">因為相同字串常值受字串留用池共用，實際鎖同一物件</label>
+        <label><input type="radio" name="string-intern" value="c">因為字串長度超過八字元就會自動轉成全域靜態鎖</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="predict">
+    <h2>04 / 先預測與診斷，再執行觀察</h2>
+
+    <h3>預測與診斷題（鎖定選型與反模式辨識）</h3>
+    <p>請依序判斷下列 4 種寫法／情境應歸類為哪一種：<code>I</code>（應使用<strong>實例鎖</strong> <code>private readonly object</code>）、<code>S</code>（應使用<strong>靜態鎖</strong> <code>private static readonly object</code>）或 <code>X</code>（屬於<strong>危險反模式</strong>，應立即改寫）：</p>
+    <ol>
+      <li>保護單一 <code>BankAccount</code> 實例自己的 <code>Balance</code> 餘額欄位</li>
+      <li>保護跨所有 <code>BankAccount</code> 實例累加的 <code>static int TotalTransferCount</code></li>
+      <li>在類別方法內寫 <code>lock (this)</code> 來保護實例的 <code>IsDone</code> 旗標</li>
+      <li>在類別方法內寫 <code>lock ("account-sync")</code> 來保護靜態快取字典</li>
+    </ol>
+    <form data-expected="I S X X" data-feedback="1. 單一實例餘額用實例鎖（I）；2. 跨實例靜態統計用靜態鎖（S）；3. lock(this) 會暴露給外部干擾屬反模式（X）；4. 字串常值受留用池影響屬反模式（X）。">
+      <label for="lock-diagnosis">依 1 到 4 的順序輸入四個代號（可用空格、逗號或換行分隔）：</label>
+      <textarea id="lock-diagnosis" spellcheck="false" placeholder="例如：I S X X"></textarea>
+      <button type="submit">核對診斷</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <h3>實際執行觀察</h3>
+    <p>切到共用範例專案 <code>course/sample/ConcurrencyBasicsTutorial</code> 執行單元 04：</p>
+    <pre><code>dotnet run -- 04</code></pre>
+    <p>或從 repo 根目錄執行：</p>
+    <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04</code></pre>
+    <p>（註：共用示範專案 <code>04</code> 完整包含加鎖計數器、連續 3 輪轉帳驗證、實例鎖 vs 靜態鎖對照，以及字串留用池、<code>typeof</code> 與 <code>lock(this)</code> 外部阻塞計時實測。）</p>
+    <details>
+      <summary>展開核對：實測輸出特徵（不變量 vs 非決定性）</summary>
+      <pre><code>=== 示範 1：以 private readonly object + lock 修正單元 03 的計數器與轉帳案例 ===
+[1A] 加鎖後的共享計數器（4 條任務各累加 100,000 次）：
+  預期總數：400,000
+  實際結果：400,000
+  遺失更新：0 次
+
+[1B] 加鎖後的轉帳案例（連續驗證 3 輪，每輪 3 筆並行請求、50 ms 模擬延遲）：
+--- 第 1 輪 ---
+  [請求 #1] Thread #04 取得鎖並讀到 IsDone == false，開始轉帳...
+  [請求 #1] Thread #04 完成轉帳 NT$1,000 並設為 IsDone = true。
+  [請求 #2] Thread #08 排隊後讀到 IsDone == true，略過重複轉帳。
+  [請求 #3] Thread #06 排隊後讀到 IsDone == true，略過重複轉帳。
+  第 1 輪統計：預期轉帳 1 次（NT$1,000），實際轉帳 1 次（共 NT$1,000），最終 IsDone = True。
+（第 2、3 輪同樣精準轉帳 1 次）
+
+=== 示範 2：實例鎖 vs 靜態鎖的保護範圍對照 ===
+orderA 實例轉帳次數：1（由實例鎖保護）
+orderB 實例轉帳次數：1（由實例鎖保護）
+全站靜態總轉帳次數：2（由 static readonly 鎖保護，預期 2）
+
+=== 示範 3：鎖定物件反模式實測（字串留用池、typeof 與 lock(this) 外部干擾） ===
+  object.ReferenceEquals(ModuleAlpha.LockKey, ModuleBeta.LockKey) = True
+  object.ReferenceEquals(typeof(SafeTransaction), typeof(SafeTransaction)) = True
+  [觀測結果] account.Deposit(100) 內部只做一次加法，卻被迫等待了約 262 ms，目前餘額 = 100。</code></pre>
+      <ul>
+        <li><strong>必然成立（不變量）</strong>：計數器結果必精準為 <code>400,000</code>（遺失更新 <code>0</code>）；3 輪轉帳每輪必精準轉帳 <code>1</code> 次且 <code>IsDone = True</code>；<code>orderA</code>、<code>orderB</code> 各為 <code>1</code>、靜態總筆數為 <code>2</code>；兩個 <code>ReferenceEquals</code> 必為 <code>True</code>；<code>lock(this)</code> 示範中 <code>Deposit(100)</code> 必被迫等待外部鎖釋放（耗時接近或超過 250 ms）。</li>
+        <li><strong>非決定性觀察</strong>：每一輪哪個 <code>請求 #</code> 與 <code>Thread #</code> 先搶到鎖、其餘請求排隊的順序，以及 <code>Deposit</code> 等待的精確毫秒數每次執行可能略微不同。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="change">
+    <h2>05 / 修改練習與解釋題</h2>
+    <p>下面這段「活動領獎金庫」程式有三個鎖定安全地雷：誤用 <code>lock (this)</code> 保護實例狀態、誤用 <code>lock ("reward-total")</code> 保護靜態總數，且未遵守私有 <code>readonly</code> 原則：</p>
+    <pre><code>public class UnsafeRewardVault
+{
+    private static int s_totalClaimedCount;
+    public bool IsClaimed { get; private set; }
+    public int ClaimedCount { get; private set; }
+
+    public bool TryClaim(int requestId)
+    {
+        bool granted = false;
+
+        lock (this) // 地雷 1：公開實例參考，易遭外部 lock(vault) 阻塞或死結
+        {
+            if (!IsClaimed)
+            {
+                Thread.Sleep(20);
+                IsClaimed = true;
+                ClaimedCount++;
+                granted = true;
+            }
+        }
+
+        if (granted)
+        {
+            lock ("reward-total") // 地雷 2：字串常值受留用池共用，可能與其他類別撞鎖
+            {
+                s_totalClaimedCount++;
+            }
+        }
+
+        return granted;
+    }
+}
+// 請修改為：
+// 1. 新增 private readonly object _instanceLock 取代 lock (this)
+// 2. 新增 private static readonly object s_totalLock 取代 lock ("reward-total")
+// 3. 驗證：即使外部程式刻意 lock (vaultA) 200 ms，內部領獎仍不受阻塞且統計精準</code></pre>
+
+    <h3>解釋題（請先口頭或筆記回答，再展開判準）</h3>
+    <ol>
+      <li>為什麼 <code>lock (this)</code>、<code>lock (typeof(MyClass))</code> 與 <code>lock ("my-lock")</code> 都能通過編譯，卻都被官方列為反模式？它們共同的根本問題是什麼？</li>
+      <li>如果一個類別同時有「實例欄位 <code>IsClaimed</code>」與「靜態欄位 <code>s_totalClaimedCount</code>」，為什麼建議分別使用實例鎖與靜態鎖，而且兩把鎖都必須加上 <code>readonly</code>？</li>
+    </ol>
+
+    <details>
+      <summary>展開解答：解釋題判準與可執行修改參考解（<code>04-answer</code>）</summary>
+      <h4>解釋題判準</h4>
+      <ul>
+        <li><strong>第 1 題判準</strong>：須指出三者的共同根本問題是<strong>「鎖定物件暴露給外部程式碼共用，無法封裝隔絕」</strong>；並能分別說明原因：<code>this</code> 可被外部呼叫端直接取得並加鎖、<code>typeof(...)</code> 取得行程全域共用的 <code>Type</code> 實例、字串常值受 CLR 字串留用池（String Intern Pool）影響而在不同類別間指向同一記憶體物件，進而導致意外阻塞或死結。</li>
+        <li><strong>第 2 題判準</strong>：須說明實例鎖（<code>private readonly object</code>）保護單一實例狀態，可讓不同實例平行執行而不互相卡住；靜態鎖（<code>private static readonly object</code>）保護整個型別共用的靜態狀態（若用實例鎖去保護靜態欄位，不同實例各自鎖自己的鎖會失去互斥效果）。同時須說明 <code>readonly</code> 用於防止執行期間重新指派鎖參考，避免不同執行緒鎖到不同物件導致保護失效。</li>
+      </ul>
+      <h4>可執行參考解關鍵片段</h4>
+      <pre><code>private readonly object _instanceLock = new object();
+private static readonly object s_totalLock = new object();
+private static int s_totalClaimedCount;
+
+public bool TryClaim(int requestId)
+{
+    bool granted = false;
+
+    lock (_instanceLock) // 私有實例鎖：保護單一禮包領取，不受外部 lock(vault) 干擾
+    {
+        if (!IsClaimed)
+        {
+            Thread.Sleep(20);
+            IsClaimed = true;
+            ClaimedCount++;
+            granted = true;
+        }
+    }
+
+    if (granted)
+    {
+        lock (s_totalLock) // 私有靜態鎖：保護全站跨實例共享的總發放統計
+        {
+            s_totalClaimedCount++;
+        }
+    }
+
+    return granted;
+}</code></pre>
+      <p>執行參考解驗證：</p>
+      <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04-answer</code></pre>
+      <p>實測參考輸出特徵：<code>vaultA</code> 與 <code>vaultB</code> 發放次數必各為 <code>1</code>（<code>IsClaimed = True</code>）、全站靜態總發放次數 <code>TotalClaimedCount</code> 必精準為 <code>2</code>；且外部刻意持有 <code>lock(vaultA)</code> 200 ms 期間，內部 8 筆並行領獎實測僅耗時約 <code>38 ms</code>，證明完全不受外部鎖定干擾。</p>
+    </details>
+  </section>
+
+  <footer>
+    <p><strong>建議優先閱讀官方來源：</strong><a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">Microsoft Learn：The lock statement</a>（完整說明 <code>lock</code> 語法、獨佔存取與鎖定物件選用指引）。</p>
+    <p>延伸導覽：<a href="../reference/lock-and-antipatterns.html">單元 04 速查表</a> · <a href="../lock-and-antipatterns.md">Markdown 講義</a> · <a href="../../03-race-condition-and-critical-section/lessons/0001-race-condition-and-critical-section.html">回顧單元 03</a></p>
+    <p>對實例鎖 vs 靜態鎖、字串留用池或 <code>lock(this)</code> 干擾有任何疑問，隨時回到對話視窗問講師。</p>
+  </footer>
+</main>
+</body>
+</html>
