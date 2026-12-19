@@ -1,0 +1,188 @@
+0:00
+hey welcome back it is still meal and this is our second episode of the House of concurrency in C today we are going to talk about what is the race condition problem when this race condition problem
+
+0:11
+occurs and how in a simple manner to solve this race condition problem of course we have a lot of ways to solve this race condition but we'll focus only a simple solution for now and in our
+
+0:22
+next tutorials I will provide a lot of possible ways to solve this problem it is going to be really interesting what I waiting for let's get started as always we'll start our
+
+0:34
+journey from the theory first we need to understand what is a problem to solve this problem so first we need to understand what is a race condition when this race condition occurs how this race
+
+0:45
+condition ures and then we'll switch to practice to solve this race condition problem here in our case say I have CPU with 16 cores but right now only four cores are available for me to use
+
+1:01
+because when I run my application I run my operating system operating system will use some course some background services will use course and also I may run multiple applications right now for
+
+1:14
+example I have screen recording right now Visual Studio the draw iio Etc these applications also consume CPU time and that's why it is not possible for you to use a all possible course at a given
+
+1:29
+time I am for one single application right now from the 16 let's say I have four cores and I have nine tasks yet to run simultaneously what is a concurrency we already learned that concurrency is
+
+1:45
+doing more than one work at a given time and parallel programming is a part of multi threading which multi threading is going to be also part of our concurrency and I have nine tasks I want to
+
+1:56
+parallelize some CPU heav operation here and it is possible for me to run only one task per core so I will take only four tasks from my task pool because physically it is not possible for you to
+
+2:13
+run all tasks simultaneously but how it is possible how we see that it is actually running simultaneously of course this is not physically simultaneous uh in this case
+
+2:25
+four course may use your nine tasks only using context switching technique what is a context switching say we have one task here and before this task finish our core will use will run a part of
+
+2:43
+this task and it will exclude and will take another task to run and for the given tasks we have a separate time thread time let's say and after this time ends this will exclude the core
+
+3:01
+will exclude my task and we'll take another task and it happen very fast and in our case we see that it is simultaneous operation but it is not simultaneous at the end parallel
+
+3:15
+programming some way uses multi threading okay we have context switching it takes one task but task takes a lot of time to finish but we have limited time for the given task and when time
+
+3:30
+ends we will exclude this task and take another one this happens with other tasks also and it means we have the fastest context switching and this context switching will create effect of
+
+3:43
+simultaneous operation for us because CPU is doing this operation really fast and from the person perspective we see that everything is simultaneous but it uses contact switching technique and it
+
+3:55
+is also a big problematic operation for our CPU because it is time consuming process it consumes a lot of resources so at the end we have only one possible way to run all these tasks at a given
+
+4:09
+time because physically our CPU course is limited that's why we are using context switching now let's talk about race condition problem what is race condition race condition occurs in your
+
+4:23
+concurrent environment when you have more than one task to do some operation and when they have some shared resources and when more than one task tries to reach out to the same resource tries to
+
+4:38
+update to manipulate on this resource and that's why race condition problem occurs say we have one task and here our task starts our task ends and unfortunately we already know that we
+
+4:52
+have context switching it means when you have a huge task it is not possible for one thread to completely run on all lines of quotes in this thread and we have context switching say in the middle
+
+5:05
+some operation stopped and we will run our another thread for the given context but for the first thread the logic should end here but context switching doesn't allow us to cl to this line and
+
+5:21
+to finish the operation that's why we have non-consistent logic here from the Practical perspective say we are doing some transactional operation okay we are doing some money transfer process and we
+
+5:36
+have a simple checking here if the transaction is not done then do the following operation and set transaction is done but our first task will check if transaction is not done and we'll start
+
+5:51
+to do some operation here okay it will do some U money transfer process but the end of the logic is we should set the transaction to true but contact switching doesn't allow us to finish the
+
+6:08
+operation and other thread will start to do the transfer process again because currently transaction status is false that's why we are doing we are trying to do a twice transaction transfer twice
+
+6:24
+money transfer process and that's the real reason behind the raise condition problem we should Mark this section as a critical section critical section means this is a one transactional section and
+
+6:41
+when you uh are in this section you should came to the last line you should completely finish this operation to have one transactional operation it it shouldn't be possible for you at the in
+
+6:57
+the middle to stop and and to do some context switching okay so race condition is when more than one thread more than one tasks tries to do the same operation again that at the end they are having
+
+7:14
+non-consistent state for your data okay and why race condition occurs because you are using concurrency actually when you have a single thread application you will not face with this shared resource
+
+7:30
+problem you will not face with this race condition Deadlocks because when you are applying concurrency it has its own value and you are you should be dealing with the problems related to concurrence
+
+7:47
+okay that's a simple because when you apply for example some microservice architecture for your application microservice has it is own difficulties you should take into account this
+
+7:59
+difficulties and that's why before designing your application you should sync on pros and cons and then appli it the same is applicable for your concurrency concurrency doesn't mean
+
+8:12
+that you are using the latest technology stuff you are doing everything uh in a proper manner if you're using concurrency you should deal with shared resources you should deal with race
+
+8:27
+condition and Deadlocks and other problem fors related to concurrency now it is time to see everything in practice will deal with race condition problem and we'll try to
+
+8:39
+solve this race condition problem as we demonstrated in our presentation I will use a transaction okay public class transaction for my transaction I have transfer I'm doing some transfer
+
+8:56
+operation using the decimal decimal amount and of course I have public indicator that transaction is done or not first when we run it public Boolean is done get this is going
+
+9:13
+to be the private set and this is default false of course but I'm anyway I'm using the false here and of course the E Done is going to be our shared resource when you have a property in
+
+9:28
+your class and you are running this operation using multiple tasks these properties are going to be your shared resources okay resources shared resource simply okay
+
+9:43
+right now because we have only one and I have special logic here if my operation is not done let's do it and I will use console right line uh trans Fair process started grade and to see my
+
+10:05
+threads in background I'm just using the environment current managed thread ID great let me just copy this stuff from here and I'm doing transer D transfer money my private method okay my amount money
+
+10:30
+great let's just generate this method here okay and let's use transfer Pro uh transferring transfering and this is our amount okay and one more console right line transfer process ended I want to
+
+10:51
+say the end thread also and at the end I'm using is done it means I will start with is done false and we will print this message we'll do transfer operation we'll print the second message and at
+
+11:08
+the end is done is true it means our next thread shouldn't run this block of code but let's see if it is correct or not I'm just using the transaction transaction and we are running our
+
+11:28
+operation in a multiple thread environment using task Factory St new task Factory start new okay say our customer clicked three times and now we have this type of three times running
+
+11:48
+task okay and we are calling our t. transfer with 400 what we are expecting in our single thread environment our task uh our transfer process will start and end without any problem but in this case in
+
+12:09
+our concurrent environment we have context switching it means for such type of code lines it will not be possible for us to start operation and wait the end and then switch to another task if
+
+12:25
+you are running SS using task Factor St you are trying to paraliz it you will have context switching and this context switching May print this one and transfer and then stop here and switch
+
+12:38
+to another thread and unfortunately is done is not true and it means the second thread will start to do the transfer process again and you will end up with doing more than one time transfer
+
+12:53
+actually will do triple transfer to your friend and we need to avoid this isue this is called raise condition and this section actually is called critical section why critical section because
+
+13:08
+only one thread only one task should be able to enter this section at a given time and at the end other thread or task may enter to this section depending from your condition when you have more than
+
+13:24
+one task tries to do this operation here we have some update yeah may have some delete some insert operation for having reading process it is not a problem but when you have writing process like
+
+13:41
+adding deleting updating this is going to be a big problem for your race condition okay and in this case we are trying to reach to this section using more than one task and we are having
+
+13:55
+context switching that's why we are ending with risk condition problem okay and let's run our application here we see that we have uh triple transfer process so you see we are accessing to
+
+14:11
+the our critical section we haven't marked it as a critical section but will end up triple transfer process okay and we have different threads in this case because we are doing CPU intensive
+
+14:24
+operation here but how to avoid raise condition first you need to Mark your section this section as a critical section one of the simplest way of uh avoiding race condition problem is to
+
+14:38
+use lock and we have private static readon object locker let's instantiate new object and let's use our lock here and I'm using my locker and here let me just add this
+
+14:59
+this here and using log I will mark inside if as a critical section it means when one thread one task enters to this section it should end the operation and then exit if we have other threads and
+
+15:18
+tasks that weight this section okay in my case let's run our application and here we are transfer process started trans ering and transfer process ended why we are not seeing other two tasks
+
+15:35
+messages because the is done is already true and that's why for other threads it is always true and we will not end up with running the if condition again that's how we are simply avoiding our
+
+15:53
+race condition problem of course we have other synchronization Primitives to use and starting from our next tutorials I will talk about other synchronization and of course we'll learn the locker in
+
+16:06
+more detail well that's actually all if you like my videos please don't forget to subscribe hit like button share and I'll see you in the next tutorials

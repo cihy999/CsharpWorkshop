@@ -1,0 +1,221 @@
+0:00
+hey everyone it's TR speaking this is our third episode of the out of concurrence in C and today we are going to reveal a lot of interesting stuff related to C with synchronization we'll
+
+0:12
+talk about the modern task synchronization mechanisms we'll learn exclusive locking mechanisms like lock Monitor and we'll dive into details of lock monitor to understand what type of
+
+0:24
+mechanisms they are using under the hood so stay tuned let's get started as always we'll learn everything in practice in this case we have a previous tutorials code example this is our
+
+0:36
+transaction class for the transaction class we have one single public method called transfer and for the transfer we have special indicator that helps us to check if transfer is done or not this is
+
+0:47
+our is done Boolean property and if transaction is not done we are planning to have multiple transactional operations here so in my case I'm just writing the using console right line
+
+0:58
+doing some addition operation plus we have private transfer money which is just doing the transfer process and also we have one more additional console right line and at the end we have is
+
+1:09
+done it means these three operations here are going to be a transactional operation they should run in a transactional scope okay we are planning to run it in transactional scope but
+
+1:21
+unfortunately when we run our we are just now creating our transaction class and when we run this transfer method using multiple tasks will end up with multiple transfer process it doesn't
+
+1:35
+matter if you have here is done checking mechanism or not at the end we'll end up with multiple transfer process why that happens because we have multiple tasks we have multiple threadpool threads
+
+1:51
+behind the scenes and they are using the race condition mechanism just are able to in the transfer class and they are running multiple times okay if you want to learn race condition just check my
+
+2:07
+previous tutorial about race condition where we talked a lot and where we learned about race condition right now we are planning to somehow make this scope transactional scope because in my
+
+2:20
+case when one thread when one task in modern language when one task is in transaction I should block other tasks to insert to be in transfer and at the end our first task should move this is
+
+2:41
+Dan status to true and other threads should not be able to run this transfer process again let's try understand our problem using visual diagram here so in my case I have three tasks so task two
+
+2:56
+task one task three doesn't matter in which order they will be used so let's say first the task two will be started and T in this case we have a transaction instance and for the given transaction
+
+3:06
+instance we have a transfer method which has a starting point and end point here and my task two will be in this transfer that this transfer will be run inside my task two and we have race condition
+
+3:20
+mechanism we have a special time slicing mechanism for our threads for our tasks and for that reason before reaching two is done the task two will be stopped and the other task will be in so in this
+
+3:39
+case the task two will be in our transfer method again but we have is done equal to false steel that's why the same operation here will be done again and the given time slicing will be end
+
+3:55
+for the task two also and before reaching to E done the system will unload our task two and then task three will be in and it will see the is done equal to false again and it will run the
+
+4:13
+same operation again that's why we are able to see the transfer process three times uh depending from your tasks let's run it and see the result again so you see we have transfer process started for
+
+4:29
+the the thread 11 13 12 and we're doing the transfer process and then transfer process ended then we are doing the same transfer process because when your task two is in again it will continue from
+
+4:46
+the same place for example let's say your task two stopped here and we have a special storage to store the latest state of your tasks and when your task two stopped here and for the second time
+
+5:04
+when task two in the transfer method it will continue the process from here that's why the previous is done changes by your other test will not be recognized by task two and task three
+
+5:20
+okay but how to deal with this issue to deal with this issue you should somehow Mark your scope of transfer to be a transactional scope what does it mean it means instead of having four operations
+
+5:34
+here your system should accept this four operations together as one single transactional operation okay in this case physically you will not remove these operations you will not create a
+
+5:47
+single method to have these operations the physically you will still have four operations but we should somehow indicate our operation system our runtime to understand these four
+
+6:04
+operations as one single operation that's why we are using locking mechanisms and we have two main locking mechanisms one for exclusive locking the second for non-exclusive locking we'll
+
+6:19
+use exclusive locking mechanisms and today we'll talk about lock and monitor and we also have mutex spin lock type of exclusive locking mechanisms but for the current tutorial we'll focus only for
+
+6:33
+lock and monitor okay and the purpose here is just simply you need to understand that your multiple operations should somehow accepted by your run time as one single operation and the plan
+
+6:49
+here is when your task one is running the other tasks here should wait your task run to complete completely finish and then system will be able to take your task to and do the same operation
+
+7:07
+in this case when we run our let's say the first our task three will be runnable and the task three will take our transfer and we have transactional scope it means from the start to the end
+
+7:21
+we have only one single operation and when task two and task one tries to enter system will will not allow to enter to this scope until task three is done and when task three is done this is
+
+7:38
+done is true that's why you will not be able to run this transfer process three times you will physically run this transfer but this is done will not allow you to run the inside of the transfer
+
+7:56
+process so at the end you will end up only onetime transfer the first exclusive locking we're going to learn is our lock in our previous tutorial when we talked about race condition we
+
+8:08
+just simply implemented the best option for lock but today we are going to understand the under the operations and also will'll learn why using different type of locking techniques are not a
+
+8:21
+good choice for you okay so to make your operation to have a transactional scope will use a special keyword called lock okay so system provides a lock this let's for now use lock this and the inside
+
+8:41
+operations here is going to be a transactional operation it means when your task locks this instance it is going to be transactional and other tasks will not be able to be here inside
+
+8:57
+your transfer and until your current task unloaded by your system okay so let me run this operation and will end up only one time transfer process so let's see and here we are of course the other
+
+9:13
+tasks is all they are also runnable but we have is done true that's why the transfer process will be run only one time okay and uh let's try to understand this lock this mechanism here this is a
+
+9:29
+big problem don't use lock these because when other operations like other tasks try to lock this you may end up with deadlock you may end up with other race condition issue so this is not a good
+
+9:45
+choice please try to use the lock Primitives like you are managing right now we are not managing this this instance here because in my case I May create another method here I can create
+
+10:02
+here another method so let's call it transfer 2 okay this transfer two is also locking lock these so we'll end up with race condition and they can be a big problem for me that's why using lock
+
+10:19
+D is not a good choice if you have multiple operations it would be better to use multiple locks okay and don't use lock this because the other task is also able to catch your transfer
+
+10:36
+transaction catch your transaction okay so let me show you one simple example here I'm just using task.run okay and for the given task run I'm just going to lock this T okay so I'm able to
+
+10:56
+lock this t t here is going to be your lock this so other task is also trying to lock the same object you locked in your transfer so you may end up with deadlock with other unexpected
+
+11:17
+cases so don't use lock this okay the other option here to use type of object this is also a big problem because this type of object will return one single instance and your other tasks are also
+
+11:37
+able to use this type of object this is not managed by you by your code fragment here that's why this is also not a good choice to use okay and the third option here is to use the lock string for the
+
+11:57
+given string we have string interim pool and this string is also a big problem because when you have this name this the combination of symbols you will end up with multiple locks because your other
+
+12:12
+task is also able to use this name here that's why you will end up with the same problem when you use this and type of okay so don't use these type of locking mechanisms okay but what is preferable
+
+12:30
+way of using lock of course you should use private readon I guess private static readon object let's call it locker and let's use our locker okay H this is a best option for you to lock
+
+12:55
+your data okay let me just lock your context and in this case this is a private so no one can reach to this locker and that's why it is not possible for you to end up with deadlock or other
+
+13:12
+type of concurrency issues when you use the um other locks from your other tasks okay so this is a best option for us to use great now let's try to understand what happens under the hood right now I
+
+13:29
+have only one lock let me just remove this method here and I'm just going to build rebuild this project and I will use do Peak to see what happens behind the scenes Let me just open ban debug.
+
+13:47
+net 8 let's copy the path file open great paste okay let's get get this one I guess it would be better even to get the D file because everything is D okay let's open our
+
+14:10
+transfer here and the lock is a syntactical sugar for us and it uses a monitor class so let's wait for it so we have lock here but somehow in transfer we have not lock but special mechanism M
+
+14:29
+called monitor okay and let's start to learn the monitor class we just learned that lock is a special syntactical sugar over your monitor so under the hood lock is going to use monitor enter and
+
+14:45
+monitor exit methods I will show you how the we can use this methods uh so loj is some sort of a syntactical su like your Asing AWA because under the hood we have
+
+14:55
+some additional operations of course I don't think that uh the lock will provide a complex operation like acing a weight but anyway this is a better way for you to use exclusive looking rather
+
+15:08
+than manually typing monitor enter monitor exit type of stuffs and of course understand the behind the scenes operations we need to learn monitor enter and monitor exit methods I will
+
+15:21
+replace my lock with monitor here this monitor class lives in system threading and for the monitor we have monitor. enter this is our static method so as you might guess for the monitor enter we
+
+15:33
+have two overloads here first one is using just lock the other one refb Lo lock token I will talk about it but right now let's just use the oldest implementation for Monitor and it is
+
+15:45
+going to be the using the tri final stuff and you see this monitor enter is going to be your locks first scope and this is ending scope for your lock and that's why this is going to do the same
+
+15:59
+operation as your lock okay cool and in this case this was the first and the oldest implementation for our monitor because it also has some issues why because between your try and monitor
+
+16:16
+enter there can be some exception happen uh some operation based exceptions um memor based exceptions and Etc may happen and in this case unfor fortunately this monitor enter is not
+
+16:30
+inside your try and that's why you will not reach to the monitor exit and you will end up with uh long running locking mechanism with your lock and that's why this was the oldest version uh till c 4
+
+16:47
+and starting from I guess C 4 they added the additional ref bow token okay so in this case let me explain let's first create um token here we this false value let's provide this token it means if it
+
+17:04
+is possible for us to catch this token let me just move it to try and the latest implementation looks like this they moveed the monitor enter directly to your try and we have additional ref
+
+17:21
+token it means first let's try to check if it is possible to catch this Locker okay okay if uh token is taken then you can release this Locker okay and let's check if
+
+17:42
+token is taken then go ahead and release this Locker okay let's go to our monitor enters all this version so you see we have monitor enter ref lock token and for the the lock token we have monitor
+
+18:00
+exit and let's refresh it so I'm doing the approximately the same stuff here inside our try okay let me just build it build rebuild okay this is our build version here we have try monitor enter lifes
+
+18:23
+inside our try so you see we have ref token if everything is okay token is taken then you are able to release your locker great let me just move it to the oldest version I will just use our lock
+
+18:39
+to show you the previous implementation and let's compare it with our implementation okay great let's move down and here we are so we have try inside our try we have monitor enter we
+
+18:57
+have token Boolean fals and if token is taken then you are able to release your locker well that's all that's how we are using our exclusive locking mechanisms the important exclusive locking
+
+19:10
+mechanisms like lock and monitor and in our next tutorials we'll continue talking about our exclusive locking mechanisms if you haven't subscribed to my Channel please don't forget to
+
+19:23
+subscribe uh share like and I will see you in the next tutorials

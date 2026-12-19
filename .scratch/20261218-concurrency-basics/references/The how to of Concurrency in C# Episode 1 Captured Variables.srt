@@ -1,0 +1,135 @@
+1
+00:00:00,199 --> 00:00:14,759
+what's up everybody tral here Welcome to our first episode of the House of concurrence in C the entire episodes related to concurrency will teach you how to apply concurrency in C how to
+
+2
+00:00:14,759 --> 00:00:29,400
+write a better concurrent applications and will help you to have a deeper understanding related to concurrency so let's start with our first episode concurrency is about doing more than one
+
+3
+00:00:29,400 --> 00:00:41,559
+work at given time you can Implement concurrency using multi trading parallel programming and asynchronous programming they are just implementation forms of concurrency if you want to learn more
+
+4
+00:00:41,559 --> 00:00:54,120
+about them to understand the differences between them and to Deep dive into asyn weight keyword just check my concurrency with asyn weight keyword tutorial to learn more about these elements of
+
+5
+00:00:54,120 --> 00:01:09,240
+concurrency in our first episode of the how to of concurrency in C we are going to deal with captured variables problem truth be told this is not a problem but when you face with it as a problem it is
+
+6
+00:01:09,240 --> 00:01:20,119
+going to be a problem for you first let's try to understand what is a captured variable of course the captured variable is not completely related to concurrency but first we'll try to
+
+7
+00:01:20,119 --> 00:01:33,840
+understand it and then move it to the concurrent environment say we have a simple string a tier with my name and I have a simple action here okay this is my action we already know about
+
+8
+00:01:33,840 --> 00:01:48,719
+delegates if you want to learn more about delegates of course I have a tutorial related to delegates to Deep dive to master it and let's just provide our console. right line S okay so in my
+
+9
+00:01:48,719 --> 00:02:06,240
+case I'm just creating a skeleton for my action and somewhere in my application I'm am going to change my name and then I'm calling my action so what will happen what type of data I will see when
+
+10
+00:02:06,240 --> 00:02:24,000
+I execute my action St to r or change name let's just simply run our application with console read line here and let me just run and of course I will see the latest data and it is going
+
+11
+00:02:24,000 --> 00:02:42,080
+to be our you see the change name the case theory is when you cons instruct your delegate your delegate just will capture the outside latest data in this case if you run your action delegate
+
+12
+00:02:42,080 --> 00:02:59,400
+here you of course will see tow let's run it and then you're are going to change the name because H that reason our act the second act will get the latest information the case here is your
+
+13
+00:02:59,400 --> 00:03:15,040
+lamb body Lambda expression based delegates will capture the latest outside information and this is called captured variable because you are capturing the latest value of the
+
+14
+00:03:15,040 --> 00:03:30,599
+variable from the outside when you run your delegate okay and you will face with this problem in your concurrent environment also how let's sit together okay but how it is possible for us to
+
+15
+00:03:30,599 --> 00:03:44,799
+face with captured variables issue in a concurrent environment of course you are constructing your concurrency mechanism using your old school tasks maybe in your old Net's thre pools Q user work
+
+16
+00:03:44,799 --> 00:03:58,959
+item till your net 4 and starting from net 4 and also with news. net core you're using task run task Factory start new or depending your case you may use new task and of course if you want to
+
+17
+00:03:58,959 --> 00:04:13,799
+learn more the differences between these three you can check my tasks tutorial to learn more but for now I will just use task one okay this going to be some sort of a wer over task start Task Factory
+
+18
+00:04:13,799 --> 00:04:27,759
+start new and let's just simply to specify a condition here I want to run 10 tasks at a given time to provide a simultaneous operation a bit simultaneous operation here of course
+
+19
+00:04:27,759 --> 00:04:42,360
+and our task run will be construct Ed using action and here we are we are just going to provide a Lambda stuff here and here it is okay I'm just using Lambda body of course you can use Lambda
+
+20
+00:04:42,360 --> 00:05:00,840
+expression just simply just provide console that come on and just write with I and a simple formatting here and before executing just pause your video and sync on it what do you think this
+
+21
+00:05:00,840 --> 00:05:17,720
+four will print to the console and when I run I will see the latest I information so it is going to be 10 10 10 10 10 10 why because when you construct your delegates your
+
+22
+00:05:17,720 --> 00:05:37,039
+delegates doesn't capture the value they are just capturing the value when you execute this delegates okay and in my case I'm referring to the global memory this is not a local but this is a shared
+
+23
+00:05:37,039 --> 00:05:53,440
+eye information and that's why I'm getting the 10 the latest eye information and that's why we are see all these 10 data this is a problem and of course you are able just simply avoid
+
+24
+00:05:53,440 --> 00:06:12,120
+this problem just bypass this problem using the temp variable here and that's why we are creating a local variable this local variable takes a copy of this I and we are providing this temp here
+
+25
+00:06:12,120 --> 00:06:31,280
+and in this case our delegate here will refer to Temp and every time for every four we'll have a different memory location for our temp and for every iteration we'll capture the is temp and
+
+26
+00:06:31,280 --> 00:06:45,560
+that's why we'll see a different values okay and you may ask that why we are not seeing the One 2 3 4 in an ordered manner problem here is our task scheduler depending our task scheduler
+
+27
+00:06:45,560 --> 00:07:00,639
+we are scheduling these tasks and there is no guarantee of your tasks to run in an ordered manner that's why we are seeing a different order when we run our tasks and this is a simple solution to
+
+28
+00:07:00,639 --> 00:07:13,800
+avoid this uh captured variable problem in your concurrent environment the other question is it is possible for us to face with this issue using our old school mechanisms like
+
+29
+00:07:13,800 --> 00:07:28,520
+thread pull thread of course let me show you the implementation using our thread so I'm going to use our new thread from system threading and for the new thread of course we need to start our thread
+
+30
+00:07:28,520 --> 00:07:47,919
+and I'm just going to to avoid for now the temp usage and let's implement it with I and in this case when I run my application I will say completely different implementation so you see we have two six
+
+31
+00:07:47,919 --> 00:08:06,240
+two8 three thre so you see it captures in a different time interval and that's why we are seeing a duplicate information this is a captured variable in your old school and for the old
+
+32
+00:08:06,240 --> 00:08:22,960
+school implementation let's just apply the same implementation we applied for our tasks and let me run it and here we are we are seeing a completely different values for our iteration and that's how
+
+33
+00:08:22,960 --> 00:08:38,000
+we are solving our captured variable issue when we Implement our concurrency this was our first episode of the how of concurrency in C if you like my videos please don't forget to subscribe hit
+
+34
+00:08:38,000 --> 00:08:45,560
+like button share and I will see you in the next tutorials bye
