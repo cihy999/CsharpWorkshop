@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>05 · lock 底層在做什麼？.NET 9/10 的新 Lock 型別差在哪？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 05</div>
+    <h1>揭開 <code>lock</code> 底層的 <code>Monitor</code>，<br>並掌握 <code>.NET 9/10</code> 新 <code>Lock</code> 型別。</h1>
+    <p>這一課拆解傳統 <code>lock (object)</code> 如何展開為 <code>Monitor.Enter(..., ref lockTaken)</code> 與 <code>try/finally</code> 防止鎖洩漏，再完整介紹 <code>.NET 9 / .NET 10</code>（C# 13+）專用的 <code>System.Threading.Lock</code>、<code>EnterScope()</code>、<code>TryEnter</code> 與 <code>CS9216</code> 陷阱。</p>
+    <p class="meta">約 12 分鐘 · .NET 10 · 單元 05 備課完成（待驗收） · 來源查證 2026-12-22</p>
+    <nav>
+      <a href="#monitor-expansion">Monitor 與 lockTaken</a>
+      <a href="#dotnet-lock">.NET 9/10 Lock</a>
+      <a href="#cs9216">CS9216 與選用建議</a>
+      <a href="#predict">預測與實測</a>
+      <a href="#change">修改練習</a>
+      <a href="../reference/monitor-and-dotnet-lock.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="monitor-expansion">
+    <h2>01 / 傳統 <code>lock (object)</code> 底層：<code>Monitor.Enter(..., ref lockTaken)</code> 與 <code>try/finally</code></h2>
+    <p>依 Microsoft Learn〈The <code>lock</code> statement〉，當 <code>lock (x)</code> 的目標是傳統參考型別（例如 <code>object</code>）時，C# 4+ 編譯器會將它展開為以下 <code>System.Threading.Monitor</code> 模式：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">官方：C# lock statement</a></p>
+    <pre><code>object __lockObj = _locker;
+bool __lockWasTaken = false;
+try
+{
+    Monitor.Enter(__lockObj, ref __lockWasTaken);
+    // 臨界區段：即使中途拋出例外，控制權仍會進入 finally
+}
+finally
+{
+    if (__lockWasTaken)
+    {
+        Monitor.Exit(__lockObj);
+    }
+}</code></pre>
+    <p><strong>為什麼一定要把 <code>Monitor.Enter</code> 放進 <code>try</code> 並搭配 <code>ref bool lockTaken</code>？</strong><a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.monitor.enter?view=net-10.0">官方：Monitor.Enter (.NET 10)</a></p>
+    <ul>
+      <li><strong>舊版（<code>Enter</code> 在 <code>try</code> 外）的鎖洩漏風險</strong>：若剛取得鎖卻在進入 <code>try</code> 前發生非預期例外，<code>finally</code> 完全不會執行，鎖永遠無法釋放。</li>
+      <li><strong>沒有 <code>lockTaken</code> 的誤釋放風險</strong>：若 <code>Enter</code> 放在 <code>try</code> 內但取得鎖本身就失敗拋例外，<code>finally</code> 盲目呼叫 <code>Monitor.Exit</code> 會引發 <code>SynchronizationLockException</code>。</li>
+      <li><strong>例外釋放保證</strong>：使用 <code>ref lockTaken</code> 後，無論臨界區正常結束或中途拋出例外，只要當初真的取得鎖，<code>finally</code> 都會安全呼叫 <code>Monitor.Exit</code>，讓後續排隊執行緒繼續執行、不致永久卡死。</li>
+    </ul>
+
+    <form data-answer="b" data-feedback="把 Monitor.Enter(locker, ref lockTaken) 放進 try 區塊並於 finally 檢查 lockTaken，能同時防範進入 try 前發生例外的鎖洩漏，以及未取得鎖卻誤呼叫 Monitor.Exit 造成的 SynchronizationLockException。">
+      <fieldset>
+        <legend>小測驗 1：C# 4+ 編譯器為何將 <code>Monitor.Enter(locker, ref lockTaken)</code> 放進 <code>try</code> 區塊內，並在 <code>finally</code> 檢查 <code>if (lockTaken)</code>？</legend>
+        <label><input type="radio" name="why-locktaken" value="a">讓多條執行緒可以在例外發生時同時進入同一個臨界區</label>
+        <label><input type="radio" name="why-locktaken" value="b">確保取得鎖才於 finally 釋放，同時避免鎖洩漏與誤釋放</label>
+        <label><input type="radio" name="why-locktaken" value="c">因為 Monitor.Exit 在 .NET 10 中已經不再支援直接呼叫</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="dotnet-lock">
+    <h2>02 / <code>.NET 9 / .NET 10</code> 新作法：<code>System.Threading.Lock</code> 與 <code>EnterScope()</code></h2>
+    <p>從 <strong><code>.NET 9</code>（C# 13）</strong>起（本課程於 <strong><code>.NET 10</code></strong> 實測），.NET 提供專為互斥同步設計的 <code>System.Threading.Lock</code> 類別，取代拿通用 <code>object</code> 當鎖的傳統做法：<a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.lock?view=net-10.0">官方：System.Threading.Lock (.NET 10)</a></p>
+    <pre><code>private readonly Lock _lock = new(); // 宣告明確型別 System.Threading.Lock
+
+// 寫法 A：日常最簡潔，C# 13+ 編譯器偵測到型別為 System.Threading.Lock，
+// 不再走 Monitor，而是自動展開為 using (_lock.EnterScope())
+lock (_lock)
+{
+    _count++;
+}
+
+// 寫法 B：明確呼叫 EnterScope()（回傳 Lock.Scope ref struct，離開區塊自動 Dispose 釋放鎖）
+using (_lock.EnterScope())
+{
+    bool held = _lock.IsHeldByCurrentThread; // True
+    _count++;
+}
+
+// 寫法 C：非阻塞或逾時嘗試（拿不到鎖就放棄，避免無限等待）
+if (_lock.TryEnter(TimeSpan.FromMilliseconds(40)))
+{
+    try
+    {
+        // 成功於 40 ms 內取得鎖
+    }
+    finally
+    {
+        _lock.Exit(); // TryEnter 成功後必須手動於 finally 釋放
+    }
+}</code></pre>
+    <p class="callout"><strong>為什麼 <code>System.Threading.Lock</code> 更好？</strong> 除了明確的型別語意（避免誤鎖業務物件）與更精簡的 IL 展開外，它不需要借用一般物件標頭的 SyncBlock 結構，在 <code>.NET 9+</code> / <code>.NET 10</code> 下提供更好的效能與專屬 API（<code>EnterScope()</code>、<code>TryEnter()</code>、<code>IsHeldByCurrentThread</code>）。</p>
+
+    <form data-answer="c" data-feedback="當 lock 目標在編譯時期明確為 System.Threading.Lock（C# 13+ / .NET 9+），編譯器會將 lock (_lock) 展開為 using (_lock.EnterScope())，由 Lock.Scope（ref struct）的 Dispose() 負責釋放鎖。">
+      <fieldset>
+        <legend>小測驗 2：在 <code>.NET 10</code>（C# 13+）中，當欄位宣告為 <code>private readonly Lock _lock = new();</code> 並撰寫 <code>lock (_lock) { ... }</code> 時，編譯器會展開成什麼機制？</legend>
+        <label><input type="radio" name="lock-expansion" value="a">展開為傳統 <code>Monitor.Enter(_lock, ref lockTaken)</code> 與 <code>Monitor.Exit</code></label>
+        <label><input type="radio" name="lock-expansion" value="b">展開為非獨佔鎖 <code>SemaphoreSlim.WaitAsync()</code> 以支援 <code>await</code></label>
+        <label><input type="radio" name="lock-expansion" value="c">展開為 <code>using (_lock.EnterScope())</code> 並由 <code>Lock.Scope.Dispose()</code> 釋放</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="cs9216">
+    <h2>03 / 重大陷阱 <code>CS9216</code> 與新舊專案選用建議</h2>
+    <p>編譯器是否產生 <code>EnterScope()</code> 程式碼，取決於<strong>編譯時期變數的靜態型別是否為 <code>System.Threading.Lock</code></strong>。如果你把 <code>Lock</code> 實例放進 <code>object</code> 變數或轉型成 <code>object</code> 再 <code>lock</code>，C# 13+ 編譯器會發出警告 <strong><code>CS9216</code></strong>：<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/lock-semantics">官方：CS9216 Lock Semantics</a></p>
+    <pre><code>// 反例：觸發警告 CS9216！退回 Monitor 鎖定機制，且與 lock (_lock) 完全不互斥！
+private readonly Lock _lock = new();
+
+object boxedRef = _lock;
+lock (boxedRef) // ⚠️ CS9216: A value of type 'System.Threading.Lock' converted to a different type...
+{
+    // 這裡鎖的是物件標頭的 Monitor SyncBlock，而不是 Lock 內部狀態！
+}</code></pre>
+    <table>
+      <thead>
+        <tr><th>情境</th><th>建議選用</th><th>原因</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>新專案（<code>.NET 9+</code> / <code>.NET 10</code>）</strong></td>
+          <td><code>private readonly Lock _lock = new();</code> + <code>lock (_lock)</code></td>
+          <td>官方推薦、型別安全、不佔用物件標頭 SyncBlock、支援 <code>EnterScope()</code> 與 <code>TryEnter()</code>。</td>
+        </tr>
+        <tr>
+          <td><strong>既有專案或需相容 <code>.NET 8</code> 以下／<code>.NET Framework</code></strong></td>
+          <td><code>private readonly object _locker = new object();</code> + <code>lock (_locker)</code></td>
+          <td>跨所有版本通用，底層自動展開為 <code>Monitor.Enter(..., ref lockTaken)</code> + <code>try/finally</code>。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <form data-answer="a" data-feedback="將 System.Threading.Lock 轉型為 object 再傳入 lock 會觸發 CS9216 警告並退回傳統 Monitor 鎖定；更嚴重的是它與同物件上的 Lock.EnterScope() 操作不同鎖機制，兩者同時執行完全不會互斥。">
+      <fieldset>
+        <legend>小測驗 3：若將 <code>System.Threading.Lock</code> 實例轉型成 <code>object</code> 再寫 <code>lock ((object)_lock)</code>，會發生什麼問題？</legend>
+        <label><input type="radio" name="cs9216-trap" value="a">觸發 CS9216 警告並退回 Monitor，與原 Lock 機制互不互斥</label>
+        <label><input type="radio" name="cs9216-trap" value="b">編譯器會自動還原真實型別，執行行為與效能完全沒有差異</label>
+        <label><input type="radio" name="cs9216-trap" value="c">在執行階段立刻拋出 InvalidCastException 導致整個行程結束</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="predict">
+    <h2>04 / 先預測與診斷，再執行觀察</h2>
+
+    <h3>預測與診斷題（編譯展開路徑與 <code>CS9216</code> 辨識）</h3>
+    <p>在 <strong><code>.NET 10</code>（C# 13+）</strong> 專案中，請判斷下列 4 段程式分別對應哪一種鎖定路徑：<code>M</code>（正常展開為傳統 <code>Monitor</code> + <code>lockTaken</code>）、<code>L</code>（現代 <code>System.Threading.Lock</code> + <code>EnterScope()</code>）、或 <code>W</code>（觸發 <strong><code>CS9216</code></strong> 警告並意外退回 <code>Monitor</code>）：</p>
+    <ol>
+      <li><code>private readonly object _obj = new();</code> 搭配 <code>lock (_obj) { ... }</code></li>
+      <li><code>private readonly Lock _lock = new();</code> 搭配 <code>lock (_lock) { ... }</code></li>
+      <li><code>private readonly Lock _lock = new();</code> 搭配 <code>using (_lock.EnterScope()) { ... }</code></li>
+      <li><code>object _obj = new Lock();</code> 搭配 <code>lock (_obj) { ... }</code></li>
+    </ol>
+    <form data-expected="M L L W" data-feedback="1. object 欄位走傳統 Monitor + lockTaken（M）；2. 明確 Lock 型別的 lock (_lock) 自動展開為 EnterScope()（L）；3. 明確呼叫 using (_lock.EnterScope()) 同樣走 Lock 機制（L）；4. 將 Lock 存成 object 再 lock 會觸發 CS9216 並退回 Monitor（W）。">
+      <label for="lock-path-diagnosis">依 1 到 4 的順序輸入四個代號（可用空格、逗號或換行分隔）：</label>
+      <textarea id="lock-path-diagnosis" spellcheck="false" placeholder="例如：M L L W"></textarea>
+      <button type="submit">核對診斷</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <h3>實際執行觀察</h3>
+    <p>切到共用範例專案 <code>course/sample/ConcurrencyBasicsTutorial</code> 執行單元 05：</p>
+    <pre><code>dotnet run -- 05</code></pre>
+    <p>或從 repo 根目錄執行：</p>
+    <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05</code></pre>
+    <p>（註：共用示範專案 <code>05</code> 完整實測臨界區拋例外時的鎖釋放對照、<code>lock (_lock)</code> 與 <code>using (_lock.EnterScope())</code> 互通累加與例外釋放，以及 <code>TryEnter</code> 非阻塞／逾時與 <code>IsHeldByCurrentThread</code>。）</p>
+    <details>
+      <summary>展開核對：實測輸出特徵（不變量 vs 非決定性）</summary>
+      <pre><code>=== 示範 1：臨界區拋出例外時的鎖釋放對照（Monitor + lockTaken vs lock (object)） ===
+[1A] 手動 Monitor.Enter(locker, ref lockTaken) + try/finally：
+  [請求 #1] Thread #04 捕捉到例外：請求 #1 驗證失敗，於臨界區內中止！
+  [請求 #3] Thread #04 成功進入臨界區（Monitor.IsEntered=True），累計成功 1 筆。
+  [請求 #2] Thread #06 成功進入臨界區（Monitor.IsEntered=True），累計成功 2 筆。
+  結果統計：預期成功 2 筆，實際成功 2 筆（未因例外造成鎖洩漏或卡死）。
+
+[1B] 傳統 lock (object)（編譯器展開為相同 Monitor + lockTaken + try/finally 模式）：
+  [請求 #1] Thread #06 捕捉到例外：請求 #1 驗證失敗，於臨界區內中止！
+  [請求 #2] Thread #06 成功進入臨界區（Monitor.IsEntered=True），累計成功 1 筆。
+  [請求 #3] Thread #07 成功進入臨界區（Monitor.IsEntered=True），累計成功 2 筆。
+  結果統計：預期成功 2 筆，實際成功 2 筆（未因例外造成鎖洩漏或卡死）。
+
+=== 示範 2：.NET 9 / .NET 10 System.Threading.Lock（lock 與 EnterScope() 互通與例外安全） ===
+[2A] 2 條任務用 lock (_lock) + 2 條任務用 using (_lock.EnterScope())（各 50,000 次）：
+  預期總數：200,000
+  實際結果：200,000
+  遺失更新：0 次
+  鎖內 IsHeldByCurrentThread 觀測：True；鎖外觀測：False
+
+[2B] using (_lock.EnterScope()) 在臨界區拋出例外後自動 Dispose 釋放鎖：
+  捕捉到例外：模擬 EnterScope 臨界區內發生例外！
+  例外離開後目前執行緒是否仍持有鎖：False
+  後續執行緒順利取得鎖並累加 1 次，最新計數：200,001（預期 200,001）。
+
+=== 示範 3：System.Threading.Lock 的 TryEnter 非阻塞／逾時嘗試與 IsHeldByCurrentThread ===
+  [背景持有者] Thread #04 已取得 Lock（IsHeldByCurrentThread=True），持有 200 ms...
+  [主執行緒] 立即 TryEnter() 結果：False（不阻塞直接返回）
+  [主執行緒] TryEnter(40 ms) 結果：False（等待約 51 ms 後放棄）
+  [背景持有者] Thread #04 即將釋放 Lock。
+  [主執行緒] TryEnter(400 ms) 結果：True（等待約 151 ms 後取得鎖，IsHeldByCurrentThread=True）
+  [主執行緒] Exit() 後 IsHeldByCurrentThread=False。</code></pre>
+      <ul>
+        <li><strong>必然成立（不變量）</strong>：示範 1 的 1A 與 1B 在請求 #1 拋例外後，成功數皆必為 <code>2</code> 且鎖內 <code>Monitor.IsEntered=True</code>；示範 2 計數必精準為 <code>200,000</code>（遺失更新 <code>0</code>），例外釋放後後續累加必為 <code>200,001</code>，鎖內 <code>IsHeldByCurrentThread=True</code>、鎖外為 <code>False</code>；示範 3 持有期間 <code>TryEnter()</code> 與 <code>TryEnter(40 ms)</code> 必為 <code>False</code>，<code>TryEnter(400 ms)</code> 必為 <code>True</code> 且 <code>Exit()</code> 後回到 <code>False</code>。</li>
+        <li><strong>非決定性觀察</strong>：示範 1 請求 #2／#3 的先後順序與 <code>Thread #</code>，以及示範 3 的實際等待毫秒數（如 <code>51 ms</code>、<code>151 ms</code>）每次執行可能略微不同。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="change">
+    <h2>05 / 修改練習與解釋題</h2>
+    <p>下面這段「庫存扣減服務」仍沿用傳統 <code>object</code> 鎖，且 <code>Reserve</code> 在遇到盤點長時間持鎖時只能無限等待。請將它改寫為 <strong><code>.NET 10</code> <code>System.Threading.Lock</code></strong> 版本：</p>
+    <pre><code>public class LegacyInventoryService
+{
+    private readonly object _locker = new object();
+    public int Stock { get; private set; }
+
+    public void Restock(int amount)
+    {
+        lock (_locker)
+        {
+            if (amount &lt;= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+            Stock += amount;
+        }
+    }
+
+    public bool Reserve(int amount)
+    {
+        lock (_locker) // 無法設定逾時：若背景盤點長時間持鎖，呼叫端只能一直卡住
+        {
+            if (amount &lt;= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+            if (Stock &lt; amount) return false;
+            Stock -= amount;
+            return true;
+        }
+    }
+}
+// 請修改為：
+// 1. 將 _locker 改為 private readonly Lock _lock = new();（不可轉型為 object，維持 0 警告）
+// 2. 提供使用 lock (_lock) 與 using (_lock.EnterScope()) 的補貨方法，並驗證例外發生時仍釋放鎖
+// 3. 將扣減改為 TryReserve(int amount, int timeoutMs)，使用 _lock.TryEnter(timeoutMs) + try/finally { _lock.Exit(); }</code></pre>
+
+    <h3>解釋題（請先口頭或筆記回答，再展開判準）</h3>
+    <ol>
+      <li>為什麼 C# 4+ 要把 <code>Monitor.Enter(locker, ref lockTaken)</code> 放進 <code>try</code> 區塊內並用 <code>if (lockTaken)</code> 保護 <code>Monitor.Exit</code>？這同時解決了哪兩種問題？</li>
+      <li>在 <code>.NET 9 / .NET 10</code> 專案中，<code>System.Threading.Lock</code> 與傳統 <code>object</code> 鎖在編譯展開、底層機制與安全性（含 <code>CS9216</code>）上有什麼差異？實務上何時選用哪一種？</li>
+    </ol>
+
+    <details>
+      <summary>展開解答：解釋題判準與可執行修改參考解（<code>05-answer</code>）</summary>
+      <h4>解釋題判準</h4>
+      <ul>
+        <li><strong>第 1 題判準</strong>：須同時說出兩種風險——(1) 舊版將 <code>Monitor.Enter</code> 放在 <code>try</code> 之外，若剛取鎖就於進入 <code>try</code> 前發生非預期例外，<code>finally</code> 不會執行而導致<strong>鎖洩漏</strong>；(2) 若直接移進 <code>try</code> 卻沒有 <code>lockTaken</code>，當 <code>Enter</code> 本身失敗拋例外時，<code>finally</code> 盲目呼叫 <code>Monitor.Exit</code> 會引發 <strong><code>SynchronizationLockException</code></strong>。透過 <code>ref lockTaken</code> 即可確保「唯獨真正取得鎖時才於 <code>finally</code> 釋放」。</li>
+        <li><strong>第 2 題判準</strong>：須涵蓋四點——(1) 編譯展開：傳統 <code>object</code> 展開為 <code>Monitor.Enter(..., ref lockTaken)</code> + <code>try/finally</code>，<code>System.Threading.Lock</code>（C# 13+ / <code>.NET 9+</code>）展開為 <code>using (_lock.EnterScope())</code>（<code>Lock.Scope</code> <code>ref struct</code> 的 <code>Dispose()</code>）；(2) 優勢：專用型別更安全、不需佔用物件標頭 SyncBlock、效能較佳且內建 <code>TryEnter</code>／<code>IsHeldByCurrentThread</code>；(3) 陷阱：誤將 <code>Lock</code> 轉型成 <code>object</code> 會觸發 <strong><code>CS9216</code></strong> 並退回 <code>Monitor</code>，造成鎖到不同機制而失去互斥；(4) 選用：新專案（<code>.NET 9+</code> / <code>.NET 10</code>）優先用 <code>Lock</code>，需相容舊框架或維護既有程式時沿用 <code>object</code> + <code>Monitor</code>。</li>
+      </ul>
+      <h4>可執行參考解關鍵片段</h4>
+      <pre><code>private readonly Lock _lock = new();
+public int Stock { get; private set; }
+
+public void RestockWithEnterScope(int amount)
+{
+    using (_lock.EnterScope())
+    {
+        if (amount &lt;= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), "補貨數量必須大於 0。");
+        }
+
+        Stock += amount;
+    }
+}
+
+public bool TryReserve(int amount, int timeoutMs)
+{
+    if (!_lock.TryEnter(timeoutMs))
+    {
+        return false;
+    }
+
+    try
+    {
+        if (amount &lt;= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), "扣減數量必須大於 0。");
+        }
+
+        if (Stock &lt; amount)
+        {
+            return false;
+        }
+
+        Stock -= amount;
+        return true;
+    }
+    finally
+    {
+        _lock.Exit();
+    }
+}</code></pre>
+      <p>執行參考解驗證：</p>
+      <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05-answer</code></pre>
+      <p>實測參考輸出特徵：4 條並行補貨任務（2 條 <code>lock (_lock)</code>＋2 條 <code>using (_lock.EnterScope())</code>）完成後庫存必精準為 <code>200,000</code>；非法負數補貨拋出 <code>ArgumentOutOfRangeException</code> 後鎖必自動釋放（<code>IsLockHeldByCurrentThread=False</code>）；盤點持鎖 180 ms 期間 <code>TryReserve(10, timeoutMs: 30)</code> 必回傳 <code>False</code>，盤點結束後 <code>TryReserve(10, timeoutMs: 400)</code> 必回傳 <code>True</code>，最終庫存精準為 <code>199,990</code>。</p>
+    </details>
+  </section>
+
+  <footer>
+    <p><strong>建議優先閱讀官方來源：</strong><a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">Microsoft Learn：The lock statement</a>（對照 <code>Monitor</code> 展開與 <code>.NET 9+</code> <code>System.Threading.Lock</code> 的 <code>EnterScope()</code> 展開）。</p>
+    <p>延伸導覽：<a href="../reference/monitor-and-dotnet-lock.html">單元 05 速查表</a> · <a href="../monitor-and-dotnet-lock.md">Markdown 講義</a> · <a href="../../04-lock-and-antipatterns/lessons/0001-lock-and-antipatterns.html">回顧單元 04</a></p>
+    <p>對 <code>Monitor</code> 展開、<code>lockTaken</code>、<code>System.Threading.Lock</code> 或 <code>CS9216</code> 有任何疑問，隨時回到對話視窗問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # 05: `lock` 底層在做什麼？`.NET 9/10` 的新 `Lock` 型別差在哪？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 完成單元 05 的教材、示範、互動短課程與速查頁，揭開傳統 `lock (object)` 展開為 `Monitor.Enter(locker, ref lockTaken)` 與 `try/finally` 的安全機制，並完整介紹 `.NET 9 / .NET 10` 新型別 `System.Threading.Lock` 與 `EnterScope()` 的現代寫法與差異。
@@ -58,3 +58,8 @@ Blocked by: 04
 ## Comments
 
 - 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`。
+- 2026-12-22：認領並完成單元 05 備課（狀態維持 `claimed`，尚未執行最後驗收結案）。
+  - 已擴充共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（新增 `MonitorAndDotnetLock.cs`，更新 `Program.cs` 與 `README.md` 支援 `05` 與 `05-answer`），並於 `course/05-monitor-and-dotnet-lock/` 建立單元 05 教材（`monitor-and-dotnet-lock.md`、`lessons/0001-monitor-and-dotnet-lock.html`、`reference/monitor-and-dotnet-lock.html`、`MISSION.md`、`NOTES.md`、`RESOURCES.md`），沿用 `course/assets/`。
+  - **建置與程式執行檢查（通過）**：`dotnet build` 0 警告 0 錯誤；已從 repo 根目錄與專案目錄實測預設入口、`05` 與 `05-answer`。實測示範 1（手動 `Monitor.Enter(..., ref lockTaken)` 與傳統 `lock (object)`）在第 1 筆請求拋出 `InvalidOperationException` 後鎖皆正確釋放，第 2、3 筆請求均順利完成（成功數各為 `2`，`Monitor.IsEntered=True`）；示範 2（`.NET 10` `System.Threading.Lock`）2 條 `lock (_lock)` 與 2 條 `using (_lock.EnterScope())` 任務累加精準達標 `200,000`（遺失更新 `0` 次），例外釋放後後續累加為 `200,001`，`IsHeldByCurrentThread` 鎖內 `True`／鎖外 `False`；示範 3 持有鎖期間 `TryEnter()` 與 `TryEnter(40 ms)` 皆回傳 `False`，釋放後 `TryEnter(400 ms)` 回傳 `True` 並於 `finally` 呼叫 `Exit()` 釋放；`05-answer` 驗證補貨庫存精準為 `200,000`、負數例外後釋放鎖、盤點期間 `TryReserve(10, 30)` 逾時回傳 `False`、釋放後 `TryReserve(10, 400)` 回傳 `True` 且最終庫存精準為 `199,990`。
+  - **互動邏輯與本機連結檢查（通過）**：Node.js 驗證 `lessons/0001-monitor-and-dotnet-lock.html` 全數 4 組測驗表單（3 組單選正誤／未作答＋1 組 `M L L W` 編譯展開與 `CS9216` 診斷填空，含空白／逗號／頓號／換行與大小寫容錯，共 20 項互動斷言）；檢查 7 份 HTML／Markdown 共 26 處本機連結與錨點全數有效。
+  - **未執行項目**：本輪未在實際瀏覽器開啟 HTML 進行視覺排版與手動點擊檢查（待學生上課／最後驗收時確認）。本單元維持暫存教材，未加入根目錄 `README.md` 正式索引。

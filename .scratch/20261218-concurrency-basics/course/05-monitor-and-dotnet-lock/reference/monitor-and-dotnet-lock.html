@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Monitor 與 .NET 9/10 Lock 速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1><code>Monitor</code> 與 <code>.NET 9/10</code> <code>System.Threading.Lock</code> 速查</h1>
+    <p class="meta">.NET 10 · C# 13+ · 查證日期 2026-12-22</p>
+    <nav>
+      <a href="../lessons/0001-monitor-and-dotnet-lock.html#monitor-expansion">回到單元 05 課程</a>
+      <a href="../monitor-and-dotnet-lock.md">Markdown 講義</a>
+      <a href="../../04-lock-and-antipatterns/reference/lock-and-antipatterns.html">單元 04 速查表</a>
+    </nav>
+  </header>
+
+  <h2><code>lock (x)</code> 的兩種編譯展開對照</h2>
+  <table>
+    <thead>
+      <tr><th>鎖定目標型別</th><th>適用版本</th><th>編譯器展開模式</th><th>釋放機制</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>傳統參考型別（如 <code>private readonly object</code>）</td>
+        <td>全版本（C# 4+ 採 <code>lockTaken</code>）</td>
+        <td><code>try { Monitor.Enter(obj, ref lockTaken); ... } finally { if (lockTaken) Monitor.Exit(obj); }</code></td>
+        <td><code>finally</code> 依 <code>lockTaken</code> 呼叫 <code>Monitor.Exit</code></td>
+      </tr>
+      <tr>
+        <td>專用鎖型別 <code>System.Threading.Lock</code></td>
+        <td><strong>.NET 9+ / .NET 10</strong>（C# 13+）</td>
+        <td><code>using (x.EnterScope()) { ... }</code></td>
+        <td><code>Lock.Scope</code>（<code>ref struct</code>）離開區塊時執行 <code>Dispose()</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>傳統 <code>Monitor</code> 安全寫法 vs 舊版缺陷</h2>
+  <pre><code>// 正確（C# 4+ 與現代 lock(object) 編譯展開）：
+bool lockTaken = false;
+try
+{
+    Monitor.Enter(_locker, ref lockTaken);
+    // 臨界區段（即使中途拋出例外，finally 也會安全釋放鎖）
+}
+finally
+{
+    if (lockTaken)
+    {
+        Monitor.Exit(_locker);
+    }
+}
+
+// 舊版缺陷（切勿模仿）：Monitor.Enter(_locker) 寫在 try 之外
+// 若進入 try 前發生非預期例外，finally 不會執行 → 鎖洩漏（永久卡死）；
+// 若把沒有 lockTaken 的 Monitor.Enter(_locker) 放進 try 但未成功取得就拋例外，
+// finally 盲目呼叫 Monitor.Exit 會觸發 SynchronizationLockException。</code></pre>
+
+  <h2><code>.NET 9 / .NET 10</code> <code>System.Threading.Lock</code> 常用寫法與成員</h2>
+  <pre><code>private readonly Lock _lock = new(); // 保持明確型別 System.Threading.Lock
+
+// 1. 日常最推薦：編譯器自動展開為 using (_lock.EnterScope())
+lock (_lock)
+{
+    // 臨界區段
+}
+
+// 2. 明確使用 EnterScope()（語意與 lock (_lock) 相同）
+using (_lock.EnterScope())
+{
+    bool held = _lock.IsHeldByCurrentThread; // 診斷／斷言：目前執行緒是否持有鎖
+}
+
+// 3. 非阻塞或逾時嘗試：成功時務必配對 try / finally 呼叫 Exit()
+if (_lock.TryEnter(TimeSpan.FromMilliseconds(50)))
+{
+    try
+    {
+        // 成功於逾時內取得鎖
+    }
+    finally
+    {
+        _lock.Exit();
+    }
+}</code></pre>
+
+  <h2><code>object</code> + <code>Monitor</code> vs <code>System.Threading.Lock</code> 選用決策</h2>
+  <table>
+    <thead>
+      <tr><th>比較面向</th><th><code>private readonly object</code>（<code>Monitor</code>）</th><th><code>private readonly Lock</code>（<code>.NET 9+</code> / <code>.NET 10</code>）</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>型別安全</td>
+        <td>任意參考型別皆可傳入 <code>lock</code>，容易誤鎖業務物件</td>
+        <td>專用鎖型別，一眼辨識用途，搭配 <code>CS9216</code> 防誤轉</td>
+      </tr>
+      <tr>
+        <td>底層資源與效能</td>
+        <td>依賴物件標頭的 SyncBlock 結構</td>
+        <td>獨立輕量實作，不佔用物件標頭 SyncBlock，IL 更精簡且效能較佳</td>
+      </tr>
+      <tr>
+        <td>常用輔助 API</td>
+        <td><code>Monitor.TryEnter</code>、<code>Monitor.IsEntered</code></td>
+        <td><code>EnterScope()</code>、<code>TryEnter()</code>（無參數／<code>int</code>／<code>TimeSpan</code>）、<code>IsHeldByCurrentThread</code></td>
+      </tr>
+      <tr>
+        <td>實務選用建議</td>
+        <td>需支援 <code>.NET 8</code> 以下／<code>.NET Framework</code>，或維護既有程式碼</td>
+        <td><strong>新專案（<code>.NET 9+</code> / <code>.NET 10</code>）優先選用</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>lockTaken</code></td><td>傳入 <code>Monitor.Enter(obj, ref lockTaken)</code> 的布林旗標，用於在 <code>finally</code> 精準判斷是否確實取得鎖才呼叫 <code>Monitor.Exit</code>。</td></tr>
+      <tr><td><code>System.Threading.Lock</code></td><td><code>.NET 9+</code> 引入的專用互斥鎖型別（於 <code>.NET 10</code> 完整支援），取代傳統 <code>object</code> 鎖並由 C# 13+ 編譯器提供專屬 <code>lock</code> 展開。</td></tr>
+      <tr><td><code>Lock.Scope</code></td><td><code>Lock.EnterScope()</code> 回傳的 <code>ref struct</code>，搭配 <code>using</code> 在離開區塊（含拋例外）時透過 <code>Dispose()</code> 自動釋放鎖。</td></tr>
+      <tr><td><code>CS9216</code></td><td>C# 13+ 編譯器警告：當 <code>System.Threading.Lock</code> 被轉型為 <code>object</code> 等其他型別再傳入 <code>lock</code> 時發出，提醒會退回傳統 <code>Monitor</code> 機制。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見誤區</h2>
+  <ul>
+    <li><strong>以為臨界區內拋出例外會讓 <code>lock</code> 永久卡死</strong>：不會；<code>lock (object)</code> 有 <code>try/finally</code>、<code>lock (_lock)</code> 有 <code>using (EnterScope())</code>，兩者在例外離開區塊時都會自動釋放鎖（但仍需注意受保護資料是否留在半修改狀態）。</li>
+    <li><strong>將 <code>Lock</code> 存成 <code>object</code> 欄位或轉型為 <code>object</code>（觸發 <code>CS9216</code>）</strong>：<code>lock ((object)_lock)</code> 走的是 <code>Monitor</code>（鎖物件標頭 SyncBlock），而 <code>lock (_lock)</code> 走的是 <code>Lock</code> 內部狀態——<strong>兩者根本不是同一把鎖，同時執行完全不會互斥！</strong></li>
+    <li><strong>呼叫 <code>TryEnter</code> 成功後忘記 <code>try/finally</code> 呼叫 <code>Exit()</code></strong>：<code>TryEnter</code> 不會回傳 <code>Lock.Scope</code>，必須手動在 <code>finally</code> 釋放，否則發生例外時會造成鎖洩漏。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">The lock statement</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.lock?view=net-10.0">System.Threading.Lock (.NET 10)</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.monitor.enter?view=net-10.0">Monitor.Enter (.NET 10)</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/lock-semantics">CS9216 Lock Semantics</a>
+    </p>
+    <p><a href="../lessons/0001-monitor-and-dotnet-lock.html#change">回到修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

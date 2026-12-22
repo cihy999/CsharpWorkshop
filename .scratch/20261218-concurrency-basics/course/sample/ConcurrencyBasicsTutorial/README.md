@@ -24,6 +24,8 @@ dotnet run -- 03
 dotnet run -- 03-answer
 dotnet run -- 04
 dotnet run -- 04-answer
+dotnet run -- 05
+dotnet run -- 05-answer
 ```
 
 ### 從 repo 根目錄執行
@@ -38,6 +40,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 03-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04-answer
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05-answer
 ```
 
 ## 可用選項
@@ -53,6 +57,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | `03-answer` | 單元 03 修改練習參考解 | 調整並行請求數與延遲參數以穩定重現 Check-Then-Act 競態條件並標示臨界區段邊界 |
 | `04` | 單元 04：`lock` 與鎖定反模式 | 以 `private readonly object` 修正計數器與轉帳案例、實例鎖 vs 靜態鎖對照、字串留用池與 `lock(this)` 外部干擾實測 |
 | `04-answer` | 單元 04 修改練習參考解 | 將誤用 `lock(this)` 與 `lock("reward-total")` 的領獎金庫改寫為私有 `readonly` 實例鎖與靜態鎖，驗證不受外部鎖定干擾且計數精準 |
+| `05` | 單元 05：`Monitor` 與 `.NET 9/10` `Lock` | 對照 `Monitor.Enter(..., ref lockTaken)` 與 `lock (object)` 的例外釋放，並實測 `.NET 10` `System.Threading.Lock` 的 `lock`、`EnterScope()`、`TryEnter` 與 `IsHeldByCurrentThread` |
+| `05-answer` | 單元 05 修改練習參考解 | 將傳統 `object` 鎖庫存服務升級為 `.NET 10` `System.Threading.Lock`，驗證 `lock`／`EnterScope()` 互通、例外自動釋放與 `TryEnter` 逾時保護 |
 
 ## 範例預期輸出特徵（單元 01）
 
@@ -100,3 +106,15 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
   - **必然成立（不變量）**：`object.ReferenceEquals(ModuleAlpha.LockKey, ModuleBeta.LockKey)` 必為 `True`；`object.ReferenceEquals(typeof(SafeTransaction), typeof(SafeTransaction))` 必為 `True`；`lock(this)` 示範中 `account.Deposit(100)` 必被迫等待外部鎖釋放（耗時明顯接近或超過 250 ms），最終餘額為 `100`。
 - **修改練習參考解（`04-answer`）**：
   - **必然成立（不變量）**：`vaultA` 與 `vaultB` 發放次數必各為 `1`、`IsClaimed = True`，靜態 `TotalClaimedCount` 必精準為 `2`；且內部 8 筆領獎流程不因外部持有 `lock(vaultA)` 200 ms 而卡死或被迫等待滿 200 ms。
+
+## 範例預期輸出特徵（單元 05）
+
+- **例外釋放鎖對照（`05` 示範 1）**：
+  - **必然成立（不變量）**：手動 `Monitor.Enter(locker, ref lockTaken)` + `try/finally` 與傳統 `lock (object)` 在第 1 筆請求於臨界區內拋出例外後，皆必釋放鎖讓第 2、3 筆後續請求順利完成，實際成功數必各為 `2`，且鎖內 `Monitor.IsEntered` 必為 `True`。
+  - **非決定性觀察**：請求 `#2` 與 `#3` 的完成順序與 `Thread #` 每次可能不同。
+- **`.NET 10` `System.Threading.Lock` 與 `EnterScope()`（`05` 示範 2）**：
+  - **必然成立（不變量）**：2 條使用 `lock (_lock)` 與 2 條使用 `using (_lock.EnterScope())` 的任務共用同一把 `Lock`，累加結果必精準為 `200,000`（遺失更新 `0` 次）；鎖內 `IsHeldByCurrentThread` 必為 `True`、鎖外必為 `False`；於 `EnterScope()` 內拋出例外後鎖必自動釋放，後續執行緒累加後必精準為 `200,001`。
+- **`TryEnter` 非阻塞與逾時嘗試（`05` 示範 3）**：
+  - **必然成立（不變量）**：背景執行緒持有鎖 200 ms 期間，主執行緒立即 `TryEnter()` 與 `TryEnter(40 ms)` 必回傳 `False`；`TryEnter(400 ms)` 必在釋放後成功回傳 `True`，於 `finally` 呼叫 `Exit()` 後 `IsHeldByCurrentThread` 必回到 `False`。
+- **修改練習參考解（`05-answer`）**：
+  - **必然成立（不變量）**：4 條並行補貨任務完成後庫存必精準為 `200,000`；非法負數補貨拋出 `ArgumentOutOfRangeException` 後鎖必自動釋放（`IsLockHeldByCurrentThread=False`）；盤點持有鎖期間 `TryReserve(10, timeoutMs: 30)` 必回傳 `False`，盤點結束後 `TryReserve(10, timeoutMs: 400)` 必回傳 `True`，最終庫存必精準為 `199,990`。
