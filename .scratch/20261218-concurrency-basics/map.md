@@ -1,6 +1,6 @@
 # 並發基礎與鎖定安全學習地圖
 
-目前階段：單元 01、02、03、04 已驗收結案；單元 05（[05-monitor-and-dotnet-lock.md](issues/05-monitor-and-dotnet-lock.md)）已解除阻擋，可依指示開始備課。
+目前階段：單元 01、02、03、04、05 已驗收結案；單元 06（[06-deadlock-and-integration.md](issues/06-deadlock-and-integration.md)）已解除阻擋，可依指示開始備課。
 
 ## Notes
 
@@ -27,6 +27,7 @@
 - **單元 02 已結案（2026-12-19）**：擴充共用專案 `ConcurrencyBasicsTutorial` 支援 `02` 與 `02-answer`，完成 .NET 四大並行模型地圖（CPU vs I/O 負載）與有限核心／時間切片／上下文切換教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 02](issues/02-concurrency-models-and-context-switching.md)）。
 - **單元 03 已結案（2026-12-19）**：擴充共用專案 `ConcurrencyBasicsTutorial` 支援 `03` 與 `03-answer`，完成純讀取 vs 共享寫入、`count++` 遺失更新、轉帳 `IsDone` Check-Then-Act 重複扣款重現與臨界區段界定教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 03](issues/03-race-condition-and-critical-section.md)）。
 - **單元 04 已結案（2026-12-19）**：擴充共用專案 `ConcurrencyBasicsTutorial` 支援 `04` 與 `04-answer`，完成獨佔鎖定與 `lock` 修正計數器／轉帳案例、實例鎖 vs 靜態鎖與 `readonly` 必要性，以及 `lock(this)`／`lock(typeof(...))`／`lock("string")` 三大反模式教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 04](issues/04-lock-and-antipatterns.md)）。
+- **單元 05 已結案（2026-12-22）**：擴充共用專案 `ConcurrencyBasicsTutorial` 支援 `05` 與 `05-answer`，完成傳統 `lock (object)` 展開為 `Monitor.Enter(..., ref lockTaken)` + `try/finally` 例外釋放對照，以及 `.NET 9 / .NET 10` `System.Threading.Lock`（`EnterScope()`、`TryEnter`、`IsHeldByCurrentThread` 與 `CS9216` 警告陷阱）教材、互動短課程與速查頁；已通過建置實測、互動邏輯與連結檢查（見 [Ticket 05](issues/05-monitor-and-dotnet-lock.md)）。
 
 ## 完整學習地圖（已確認）
 
