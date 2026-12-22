@@ -42,11 +42,14 @@ namespace ConcurrencyBasicsTutorial
                 case "06":
                     DeadlockAndIntegration.Run();
                     break;
+                case "06-exercise":
+                    DeadlockAndIntegrationExercise.Run();
+                    break;
                 case "06-answer":
                     DeadlockAndIntegration.RunExerciseAnswer();
                     break;
                 default:
-                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer、04、04-answer、05、05-answer、06、06-answer");
+                    Console.Error.WriteLine("可用選項：01、01-answer、02、02-answer、03、03-answer、04、04-answer、05、05-answer、06、06-exercise、06-answer");
                     Environment.ExitCode = 1;
                     break;
             }

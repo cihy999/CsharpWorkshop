@@ -27,6 +27,7 @@ dotnet run -- 04-answer
 dotnet run -- 05
 dotnet run -- 05-answer
 dotnet run -- 06
+dotnet run -- 06-exercise
 dotnet run -- 06-answer
 ```
 
@@ -45,6 +46,7 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06-exercise
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06-answer
 ```
 
@@ -64,6 +66,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | `05` | 單元 05：`Monitor` 與 `.NET 9/10` `Lock` | 對照 `Monitor.Enter(..., ref lockTaken)` 與 `lock (object)` 的例外釋放，並實測 `.NET 10` `System.Threading.Lock` 的 `lock`、`EnterScope()`、`TryEnter` 與 `IsHeldByCurrentThread` |
 | `05-answer` | 單元 05 修改練習參考解 | 將傳統 `object` 鎖庫存服務升級為 `.NET 10` `System.Threading.Lock`，驗證 `lock`／`EnterScope()` 互通、例外自動釋放與 `TryEnter` 逾時保護 |
 | `06` | 單元 06：Deadlock 與整合實戰 | 對照長短臨界區耗時、可安全退出的雙鎖 Deadlock 逾時偵測與固定加鎖順序解法，以及綜合實戰（迴圈捕獲變數＋一次性領獎 `object`／`.NET 10` `Lock` 修正對照） |
+| `06-exercise` | 單元 06 修改練習起手式 | 獨立檔案 `DeadlockAndIntegrationExercise.cs`，含 `TODO 1～4` 四個待修地雷與 2 秒 Deadlock 逾時保護，供學生動手修改並驗證 |
+| `06-answer` | 單元 06 修改練習參考解 | 一次修補雙向玩家交易中的迴圈捕獲變數、固定加鎖順序、短臨界區與 `.NET 10` `System.Threading.Lock`，驗證無 Deadlock 且餘額守恆 |
 | `06-answer` | 單元 06 修改練習參考解 | 一次修補雙向玩家交易中的迴圈捕獲變數、固定加鎖順序、短臨界區與 `.NET 10` `System.Threading.Lock`，驗證無 Deadlock 且餘額守恆 |
 
 ## 範例預期輸出特徵（單元 01）
