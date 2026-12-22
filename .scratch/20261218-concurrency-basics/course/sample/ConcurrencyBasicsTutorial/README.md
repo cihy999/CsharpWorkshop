@@ -26,6 +26,8 @@ dotnet run -- 04
 dotnet run -- 04-answer
 dotnet run -- 05
 dotnet run -- 05-answer
+dotnet run -- 06
+dotnet run -- 06-answer
 ```
 
 ### 從 repo 根目錄執行
@@ -42,6 +44,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 04-answer
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05
 dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 05-answer
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06
+dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06-answer
 ```
 
 ## 可用選項
@@ -59,6 +63,8 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
 | `04-answer` | 單元 04 修改練習參考解 | 將誤用 `lock(this)` 與 `lock("reward-total")` 的領獎金庫改寫為私有 `readonly` 實例鎖與靜態鎖，驗證不受外部鎖定干擾且計數精準 |
 | `05` | 單元 05：`Monitor` 與 `.NET 9/10` `Lock` | 對照 `Monitor.Enter(..., ref lockTaken)` 與 `lock (object)` 的例外釋放，並實測 `.NET 10` `System.Threading.Lock` 的 `lock`、`EnterScope()`、`TryEnter` 與 `IsHeldByCurrentThread` |
 | `05-answer` | 單元 05 修改練習參考解 | 將傳統 `object` 鎖庫存服務升級為 `.NET 10` `System.Threading.Lock`，驗證 `lock`／`EnterScope()` 互通、例外自動釋放與 `TryEnter` 逾時保護 |
+| `06` | 單元 06：Deadlock 與整合實戰 | 對照長短臨界區耗時、可安全退出的雙鎖 Deadlock 逾時偵測與固定加鎖順序解法，以及綜合實戰（迴圈捕獲變數＋一次性領獎 `object`／`.NET 10` `Lock` 修正對照） |
+| `06-answer` | 單元 06 修改練習參考解 | 一次修補雙向玩家交易中的迴圈捕獲變數、固定加鎖順序、短臨界區與 `.NET 10` `System.Threading.Lock`，驗證無 Deadlock 且餘額守恆 |
 
 ## 範例預期輸出特徵（單元 01）
 
@@ -118,3 +124,15 @@ dotnet run --project .scratch/20261218-concurrency-basics/course/sample/Concurre
   - **必然成立（不變量）**：背景執行緒持有鎖 200 ms 期間，主執行緒立即 `TryEnter()` 與 `TryEnter(40 ms)` 必回傳 `False`；`TryEnter(400 ms)` 必在釋放後成功回傳 `True`，於 `finally` 呼叫 `Exit()` 後 `IsHeldByCurrentThread` 必回到 `False`。
 - **修改練習參考解（`05-answer`）**：
   - **必然成立（不變量）**：4 條並行補貨任務完成後庫存必精準為 `200,000`；非法負數補貨拋出 `ArgumentOutOfRangeException` 後鎖必自動釋放（`IsLockHeldByCurrentThread=False`）；盤點持有鎖期間 `TryReserve(10, timeoutMs: 30)` 必回傳 `False`，盤點結束後 `TryReserve(10, timeoutMs: 400)` 必回傳 `True`，最終庫存必精準為 `199,990`。
+
+## 範例預期輸出特徵（單元 06）
+
+- **長短臨界區耗時對照（`06` 示範 1）**：
+  - **必然成立（不變量）**：1A（鎖內做 60 ms 準備）與 1B（準備移出鎖外）完成筆數皆必為 `4` 筆，且 1B 總耗時顯著低於 1A（1A 被迫串行化通常 ≥ 240 ms，1B 鎖外並行通常約 60～100 ms）。
+- **雙鎖 Deadlock 安全逾時重現 vs 固定加鎖順序（`06` 示範 2）**：
+  - **必然成立（不變量）**：2A 中兩條相反順序加鎖的任務必在 `300 ms` 逾時偵測到互等並安全退出（`taskAB 逾時=True`、`taskBA 逾時=True`），絕不卡死終端機；2B 改採依 `Id` 由小到大加鎖後，雙向轉帳必全部完成且最終餘額必精準為 `A=950`、`B=1,050`、總額守恆為 `2,000`。
+- **綜合實戰前後對照（`06` 示範 3）**：
+  - **非決定性觀察（3A Before）**：迴圈直接捕獲 `i` 常印出重複或超出範圍的編號（如多個 `6`），且未加鎖的 Check-Then-Act 在多核心環境下常造成重複發放（`ClaimCount > 1`、`Balance > 500`）。
+  - **必然成立（3B After `object` 與 3C After `.NET 10` `Lock`）**：排序後的請求編號必精準為 `[0, 1, 2, 3, 4, 5]`（各一次），實際發放次數必精準為 `1` 次、餘額必為 `500` 金幣且 `IsClaimed=True`。
+- **修改練習參考解（`06-answer`）**：
+  - **必然成立（不變量）**：6 筆雙向轉帳必全部無 Deadlock 完成（`CompletedTransfers = 6`），排序後請求編號必為 `[0, 1, 2, 3, 4, 5]`，`Alice` 與 `Bob` 餘額皆必為 `1,000`、總額守恆為 `2,000`。

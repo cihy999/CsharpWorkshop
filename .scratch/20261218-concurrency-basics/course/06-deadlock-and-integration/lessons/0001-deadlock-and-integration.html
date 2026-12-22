@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>06 · 怎麼避免鎖越寫越卡或 Deadlock？如何完整修正並發案例？</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+  <script src="../../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / 06</div>
+    <h1>避開卡頓與 <code>Deadlock</code>，<br>完成並發案例整合實戰。</h1>
+    <p>這是本課程的最後一個主線單元：我們會用實測比較長短臨界區、以具逾時保護的雙鎖範例安全重現 Deadlock 並用「固定加鎖順序」化解、預告為何不能在 <code>lock</code> 內 <code>await</code>（<code>CS1996</code>），最後把單元 01～05 的觀念一次串聯進綜合實戰案例。</p>
+    <p class="meta">約 12 分鐘 · .NET 10 · 單元 06 備課完成（待驗收） · 來源查證 2026-12-22</p>
+    <nav>
+      <a href="#short-critical-section">臨界區要短</a>
+      <a href="#deadlock-ordering">Deadlock 與固定鎖序</a>
+      <a href="#no-await-in-lock">不可在 lock 內 await</a>
+      <a href="#predict">綜合診斷與實測</a>
+      <a href="#change">綜合修改練習</a>
+      <a href="../reference/deadlock-and-integration.html">速查表</a>
+    </nav>
+  </header>
+
+  <section id="short-critical-section">
+    <h2>01 / 臨界區要短：只鎖共享狀態，別把耗時工作搬進鎖裡</h2>
+    <p><code>lock</code> 會讓多條執行緒在臨界區內一次只放一條通過。如果把不碰共享狀態的耗時 I/O、字串序列化或繁重運算也寫在 <code>lock</code> 裡面，就會把原本能平行執行的工作硬生生拖成單線排隊。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">官方：Managed Threading Best Practices</a></p>
+    <pre><code>// 反例：把 60 ms 獨立準備工作也包進鎖內 → 4 條任務被迫排隊（約 250 ms+）
+lock (_lock)
+{
+    Thread.Sleep(60); // 未碰觸共享狀態，卻佔著鎖不放
+    _completed++;
+}
+
+// 正確：把無關共享狀態的準備移出鎖外並行，鎖內只做極短狀態更新（約 60～90 ms）
+Thread.Sleep(60);
+lock (_lock)
+{
+    _completed++;
+}</code></pre>
+
+    <form data-answer="c" data-feedback="臨界區應該越短越好：把讀取網路／檔案、格式組裝等不碰共享狀態的耗時工作留在鎖外並行執行，只在真正讀寫共享狀態的那幾行才進入 lock。">
+      <fieldset>
+        <legend>小測驗 1：四條並行任務都需要「先組裝耗時 60 ms 的報表文字（僅用區域變數），再把完成計數加 1」，哪種加鎖範圍最合理？</legend>
+        <label><input type="radio" name="short-lock" value="a">把整個 60 ms 組裝與計數加 1 都包進同一把鎖裡最安全</label>
+        <label><input type="radio" name="short-lock" value="b">完全不要加鎖，反正四條任務的完成計數誤差不會太明顯</label>
+        <label><input type="radio" name="short-lock" value="c">在鎖外並行組裝 60 ms 報表，只在計數加 1 時短暫進入鎖</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="deadlock-ordering">
+    <h2>02 / 巢狀鎖 Deadlock 與「全域一致加鎖順序」解法</h2>
+    <p>當兩條執行緒需要同時鎖定資源 A 與資源 B，卻以<strong>相反順序</strong>加鎖（執行緒 1 先鎖 A 再等 B；執行緒 2 先鎖 B 再等 A），雙方都拿著對方要的鎖不放，就會陷入永久卡死的 <strong>Deadlock（死結）</strong>。<a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">官方：Deadlocks 與鎖定順序建議</a></p>
+    <pre><code>// 危險：相反順序巢狀加鎖（若直接用 lock，兩條執行緒同時互等就會永久卡死）
+// 任務 1：lock (accountA.SyncLock) { lock (accountB.SyncLock) { ... } }
+// 任務 2：lock (accountB.SyncLock) { lock (accountA.SyncLock) { ... } }
+
+// 正確解法：全域一致的加鎖順序（無論方向，永遠先鎖 Id 較小者，再鎖 Id 較大者）
+public static void OrderedTransfer(BankAccount from, BankAccount to, int amount)
+{
+    if (from.Id == to.Id) return;
+
+    BankAccount first  = from.Id &lt; to.Id ? from : to;
+    BankAccount second = from.Id &lt; to.Id ? to   : from;
+
+    lock (first.SyncLock)
+    {
+        lock (second.SyncLock)
+        {
+            if (from.Balance &gt;= amount)
+            {
+                from.WithdrawUnsafe(amount);
+                to.DepositUnsafe(amount);
+            }
+        }
+    }
+}</code></pre>
+    <p class="callout"><strong>為什麼固定加鎖順序能根治雙鎖 Deadlock？</strong> 只要所有路徑都遵守 <code>Id 1 → Id 2</code>，就不可能出現「你拿著 2 等 1、我拿著 1 等 2」的循環等待。另外，在需要偵測或避免無限卡死的場合，也可搭配 <code>Lock.TryEnter(timeout)</code>（或 <code>Monitor.TryEnter</code>）設定逾時保護，如本單元示範 2A。</p>
+
+    <form data-answer="a" data-feedback="建立全域一致的加鎖順序（例如一律依帳戶 Id 由小到大排序後再依序加鎖）能從根源破壞循環等待條件，使雙向轉帳絕不形成 Deadlock。">
+      <fieldset>
+        <legend>小測驗 2：<code>Transfer(from, to)</code> 必須同時鎖定兩個帳戶的私有鎖，下列哪一種設計能從根源避免雙向轉帳發生 Deadlock？</legend>
+        <label><input type="radio" name="deadlock-fix" value="a">先依兩帳戶的唯一 Id 由小到大排序，所有執行緒都依同順序加鎖</label>
+        <label><input type="radio" name="deadlock-fix" value="b">讓轉出方先呼叫 Thread.Sleep(10) 再鎖定轉入帳戶以錯開時間點</label>
+        <label><input type="radio" name="deadlock-fix" value="c">把兩把帳戶鎖都改成鎖帳戶名稱字串常值，讓 CLR 自動排隊</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="no-await-in-lock">
+    <h2>03 / 規則預告：為什麼不能在 <code>lock</code> 內使用 <code>await</code>？（<code>CS1996</code>）</h2>
+    <p>無論傳統 <code>Monitor</code> 還是 <code>.NET 9 / .NET 10</code> 的 <code>System.Threading.Lock</code>，鎖都綁定在<strong>取得它的那一條特定執行緒</strong>上（Thread Affinity）。但 <code>await</code> 會在等待期間歸還目前執行緒，等非同步工作完成後，後續程式碼可能由執行緒池的<strong>另一條執行緒</strong>接手繼續執行。<a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">官方：C# lock statement</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/async-await-errors">官方：CS1996</a></p>
+    <pre><code>// 編譯錯誤 CS1996：Cannot await in the body of a lock statement
+lock (_lock)
+{
+    await Task.Delay(100); // ❌ 編譯器直接禁止！
+}
+
+// 正確拆法 1：把非同步 I/O 移到鎖外，只把記憶體狀態更新留在鎖內
+string payload = await FetchDataAsync();
+lock (_lock)
+{
+    _cache = payload;
+}
+
+// 正確拆法 2（後續課程預告）：若真的要跨 await 維持互斥，改用 SemaphoreSlim
+// await _semaphore.WaitAsync();
+// try { await UpdateRemoteAsync(); } finally { _semaphore.Release(); }</code></pre>
+
+    <form data-answer="b" data-feedback="lock（含 Monitor 與 System.Threading.Lock）綁定特定實體執行緒，而 await 恢復後可能切換到另一條執行緒，因此編譯器以 CS1996 禁止在 lock 內 await；跨 await 協調應改用 SemaphoreSlim。">
+      <fieldset>
+        <legend>小測驗 3：為什麼 C# 編譯器會以錯誤 <code>CS1996</code> 禁止在 <code>lock</code> 區塊內使用 <code>await</code>？後續課程會用哪個工具處理跨 <code>await</code> 互斥？</legend>
+        <label><input type="radio" name="cs1996-rule" value="a">因為 await 只能在靜態方法內使用，跨 await 應改用 static readonly object</label>
+        <label><input type="radio" name="cs1996-rule" value="b">因為 lock 綁定取得鎖的實體執行緒而 await 可能換執行緒，跨 await 應改用 SemaphoreSlim</label>
+        <label><input type="radio" name="cs1996-rule" value="c">因為 .NET 10 的 System.Threading.Lock 不支援 Task，跨 await 應改用 Thread.Sleep</label>
+        <button type="submit">核對</button>
+        <p role="status" class="feedback"></p>
+      </fieldset>
+    </form>
+  </section>
+
+  <section id="predict">
+    <h2>04 / 綜合診斷預測與實際執行觀察</h2>
+
+    <h3>綜合診斷題（串聯單元 01～06 問題辨識）</h3>
+    <p>請判斷下列 4 段程式片段分別踩到哪一個主要地雷，填入對應代號：<code>C</code>（迴圈閉包捕獲變數）、<code>D</code>（相反鎖序 Deadlock 風險）、<code>A</code>（<code>lock</code> 內 <code>await</code> 觸發 <code>CS1996</code>）、<code>L</code>（臨界區過長把耗時工作包進鎖內）：</p>
+    <ol>
+      <li><code>for (int i = 0; i &lt; 6; i++) tasks[i] = Task.Run(() =&gt; Claim(i));</code></li>
+      <li><code>lock (from.SyncLock) { lock (to.SyncLock) { Move(from, to); } }</code>（未依 <code>Id</code> 排序）</li>
+      <li><code>lock (_lock) { await SaveToDatabaseAsync(); }</code></li>
+      <li><code>lock (_lock) { Thread.Sleep(200); _count++; }</code>（<code>Thread.Sleep(200)</code> 不碰共享狀態）</li>
+    </ol>
+    <form data-expected="C D A L" data-feedback="1. 迴圈直接捕獲 i（C）；2. 未依固定順序巢狀鎖兩帳戶有 Deadlock 風險（D）；3. lock 內 await 會觸發 CS1996（A）；4. 無關共享狀態的 200 ms 耗時工作包進鎖內導致臨界區過長（L）。">
+      <label for="capstone-diagnosis">依 1 到 4 的順序輸入四個代號（可用空格、逗號或換行分隔）：</label>
+      <textarea id="capstone-diagnosis" spellcheck="false" placeholder="例如：C D A L"></textarea>
+      <button type="submit">核對診斷</button>
+      <p role="status" class="feedback"></p>
+    </form>
+
+    <noscript><p>互動回饋需要 JavaScript。你也可以在紙上作答，再展開下方解答。</p></noscript>
+
+    <h3>實際執行觀察</h3>
+    <p>切到共用範例專案 <code>course/sample/ConcurrencyBasicsTutorial</code> 執行單元 06：</p>
+    <pre><code>dotnet run -- 06</code></pre>
+    <p>或從 repo 根目錄執行：</p>
+    <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06</code></pre>
+    <p>（註：共用示範專案 <code>06</code> 完整實測長短臨界區耗時對照、具 300 ms 逾時保護的雙鎖 Deadlock 偵測與固定 <code>Id</code> 加鎖順序解法，以及綜合實戰：迴圈捕獲變數＋一次性領獎 Race Condition 的 Before vs After <code>object</code> 鎖／<code>.NET 10</code> <code>Lock</code> 對照。）</p>
+    <details>
+      <summary>展開核對：實測輸出特徵（不變量 vs 非決定性）</summary>
+      <pre><code>=== 示範 1：臨界區要短（把耗時計算／I/O 移出鎖外） ===
+[1A] 耗時準備 (60 ms × 4 筆) 放鎖內：完成 4 筆，總耗時約 256 ms（被迫排隊串行化）。
+[1B] 耗時準備移出鎖外、只鎖狀態寫入：完成 4 筆，總耗時約 62 ms（鎖外可並行）。
+
+=== 示範 2：雙鎖 Deadlock 安全逾時重現 vs 固定加鎖順序解法 ===
+[2A] 相反加鎖順序（A -> B 與 B -> A）＋ TryEnter(300 ms) 安全逾時偵測：
+  [任務 A->B] Thread #04 已持有 Lock A，準備搶 Lock B...
+  [任務 B->A] Thread #06 已持有 Lock B，準備搶 Lock A...
+  [任務 A->B] Thread #04 等待 Lock B 逾時 300 ms！偵測到潛在 Deadlock，安全退出並釋放 Lock A。
+  [任務 B->A] Thread #06 等待 Lock A 逾時 300 ms！偵測到潛在 Deadlock，安全退出並釋放 Lock B。
+  2A 結果：taskAB 逾時=True，taskBA 逾時=True（兩者若改用無逾時 lock 將永久卡死；本示範以 TryEnter 安全結束）。
+
+[2B] 固定加鎖順序解法（一律依帳戶 Id 由小到大加鎖）：
+  [固定順序] Thread #06 完成 帳戶 A -> 帳戶 B 轉帳 200（鎖序：Id 1 -> Id 2）。
+  [固定順序] Thread #04 完成 帳戶 B -> 帳戶 A 轉帳 150（鎖序：Id 1 -> Id 2）。
+  轉帳完成：帳戶 A 餘額=950，帳戶 B 餘額=1,050，總金額=2,000（預期 A=950、B=1,050、總額=2,000）。
+
+=== 示範 3：綜合實戰案例（迴圈捕獲變數 + 一次性領獎 Race Condition 前後對照） ===
+[3A] Before（問題版：迴圈直接捕獲 i ＋ 未加鎖 Check-Then-Act）：
+  [Before 重複發放] Thread #06（讀到請求 #6）通過 !IsClaimed 檢查，發放 500 金幣！
+  ...（多條執行緒同時通過檢查並重複發放）...
+  Before 統計：觀察到的請求編號=[6, 6, 6, 6, 6, 6]
+  Before 結果：預期發放 1 次（500 金幣），實際發放 2 次（餘額 2000 金幣，IsClaimed=True）。
+
+[3B] After（傳統 private readonly object 鎖 ＋ 區域變數複製 ＋ 短臨界區）：
+  After(object) 統計：排序後請求編號=[0, 1, 2, 3, 4, 5]
+  After(object) 結果：實際發放 1 次（餘額 500 金幣，IsClaimed=True）。
+
+[3C] After（.NET 10 private readonly Lock ＋ 區域變數複製 ＋ 短臨界區）：
+  After(Lock)   統計：排序後請求編號=[0, 1, 2, 3, 4, 5]
+  After(Lock)   結果：實際發放 1 次（餘額 500 金幣，IsClaimed=True）。</code></pre>
+      <ul>
+        <li><strong>必然成立（不變量）</strong>：示範 1 的 1A 與 1B 完成筆數皆必為 <code>4</code> 且 1B 耗時顯著低於 1A；示範 2A 兩條任務必於 <code>300 ms</code> 逾時安全退出（<code>taskAB 逾時=True</code>、<code>taskBA 逾時=True</code>），2B 雙向轉帳必全部完成且餘額必精準為 <code>A=950</code>、<code>B=1,050</code>、總額 <code>2,000</code>；示範 3B 與 3C 排序後請求編號必為 <code>[0, 1, 2, 3, 4, 5]</code>，實際發放次數必精準為 <code>1</code> 次、餘額 <code>500</code> 金幣且 <code>IsClaimed=True</code>。</li>
+        <li><strong>非決定性觀察</strong>：示範 1 的實際耗時毫秒數、示範 2 的 <code>Thread #</code> 與 2B 完成先後順序，以及示範 3A（Before）重複發放次數與遺失更新後的實際餘額，每次執行可能略微不同。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="change">
+    <h2>05 / 綜合修改練習與解釋題</h2>
+    <p>下面這段「玩家雙向交易中心」同時埋了<strong>四個地雷</strong>（迴圈捕獲變數、相反鎖序 Deadlock、字串鎖反模式、臨界區過長）。請一次把它修補成安全的 <code>.NET 10</code> <code>System.Threading.Lock</code> 版本：</p>
+    <pre><code>// 問題版：請一次修補 4 個並發地雷
+for (int i = 0; i &lt; 6; i++)
+{
+    bool aliceToBob = i % 2 == 0;
+    PlayerWallet from = aliceToBob ? alice : bob;
+    PlayerWallet to = aliceToBob ? bob : alice;
+
+    // 地雷 1：直接捕獲迴圈變數 i
+    tasks[i] = Task.Run(() =&gt; hub.ExecuteTransfer(i, from, to, 100));
+}
+
+public void ExecuteTransfer(int txId, PlayerWallet from, PlayerWallet to, int amount)
+{
+    // 地雷 2：直接依參數順序巢狀加鎖（雙向轉帳會 Deadlock）
+    lock (from.SyncLock)
+    {
+        lock (to.SyncLock)
+        {
+            // 地雷 3：把不碰共享狀態的收據文字組裝與輸出放進雙重鎖內
+            string receipt = $"Tx #{txId} ({from.Name} -&gt; {to.Name}, {amount})";
+            if (from.Balance &gt;= amount)
+            {
+                from.WithdrawUnsafe(amount);
+                to.DepositUnsafe(amount);
+            }
+            // 地雷 4：鎖定字串常值統計筆數（且巢狀套在帳戶鎖裡面）
+            lock ("trade-stats")
+            {
+                CompletedTransfers++;
+                _processedTxIds.Add(txId);
+            }
+            Console.WriteLine(receipt);
+        }
+    }
+}
+// 請修改為：
+// 1. 迴圈內建立區域變數 int txId = i; 再傳入 Task.Run
+// 2. 依 from.Id &lt; to.Id 排序後加鎖（並處理 from.Id == to.Id）
+// 3. 把收據字串組裝與 Console.WriteLine 移出鎖外
+// 4. 改用 private readonly Lock _statsLock = new(); 獨立保護統計欄位，避免字串鎖與不必要巢狀</code></pre>
+
+    <h3>解釋題（請先口頭或筆記回答，再展開判準）</h3>
+    <ol>
+      <li>雙鎖 Deadlock 為什麼會發生？「依固定 <code>Id</code> 排序後加鎖」為什麼能從根源解決它？</li>
+      <li>為什麼 C# 編譯器以 <code>CS1996</code> 禁止在 <code>lock</code> 區塊內使用 <code>await</code>？若遇到需要等待非同步 I/O 的流程，有哪兩種正確處理方向？</li>
+    </ol>
+
+    <details>
+      <summary>展開解答：解釋題判準與可執行修改參考解（<code>06-answer</code>）</summary>
+      <h4>解釋題判準</h4>
+      <ul>
+        <li><strong>第 1 題判準</strong>：須說出兩點——(1) 成因：兩條執行緒各自持有對方需要的第一把鎖，又同時以相反順序等待對方手上的第二把鎖，形成<strong>循環等待</strong>且彼此不釋放；(2) 解法原理：所有路徑都依全域一致的規則（如 <code>Id</code> 由小到大）依序取鎖，讓取鎖方向單調遞增，不可能出現「持有大號等小號」的情況，因此從根源破壞循環等待。</li>
+        <li><strong>第 2 題判準</strong>：須說出兩點——(1) 原因：<code>lock</code>（含 <code>Monitor</code> 與 <code>System.Threading.Lock</code>）具備<strong>執行緒親和性</strong>（誰加鎖就必須由同一條執行緒解鎖），而 <code>await</code> 恢復後可能切換到不同的執行緒池執行緒，因此編譯器以 <code>CS1996</code> 禁止；(2) 兩種方向：若非同步工作不需鎖保護，把 <code>await</code> 移到 <code>lock</code> 外面；若必須跨 <code>await</code> 維持互斥，改用後續課程介紹的 <code>SemaphoreSlim</code>（<code>WaitAsync()</code> + <code>try/finally { Release(); }</code>）。</li>
+      </ul>
+      <h4>可執行參考解關鍵片段</h4>
+      <pre><code>// 1. 迴圈內複製區域變數，避免捕獲共享的 i
+for (int i = 0; i &lt; transactionCount; i++)
+{
+    int txId = i;
+    bool aliceToBob = txId % 2 == 0;
+    PlayerWallet from = aliceToBob ? alice : bob;
+    PlayerWallet to = aliceToBob ? bob : alice;
+
+    tasks[i] = Task.Run(() =&gt; hub.ExecuteTransfer(txId, from, to, amount: 100));
+}
+
+// 2. 短臨界區 + 固定 Id 加鎖順序 + 私有 Lock 獨立保護統計
+public void ExecuteTransfer(int txId, PlayerWallet from, PlayerWallet to, int amount)
+{
+    if (from.Id == to.Id) return;
+
+    string receiptHeader = $"Tx #{txId} ({from.Name} -&gt; {to.Name}, {amount})";
+    PlayerWallet first = from.Id &lt; to.Id ? from : to;
+    PlayerWallet second = from.Id &lt; to.Id ? to : from;
+
+    bool transferred = false;
+    lock (first.SyncLock)
+    {
+        lock (second.SyncLock)
+        {
+            if (from.Balance &gt;= amount)
+            {
+                from.WithdrawUnsafe(amount);
+                to.DepositUnsafe(amount);
+                transferred = true;
+            }
+        }
+    }
+
+    if (transferred)
+    {
+        lock (_statsLock)
+        {
+            CompletedTransfers++;
+            _processedTxIds.Add(txId);
+        }
+        Console.WriteLine($"  [完成] Thread #{Environment.CurrentManagedThreadId:D2} {receiptHeader}（鎖序：Id {first.Id} -&gt; Id {second.Id}）");
+    }
+}</code></pre>
+      <p>執行參考解驗證：</p>
+      <pre><code>dotnet run --project .scratch/20261218-concurrency-basics/course/sample/ConcurrencyBasicsTutorial -- 06-answer</code></pre>
+      <p>實測參考輸出特徵：6 筆雙向轉帳全部順利完成且無 Deadlock（<code>CompletedTransfers = 6</code>），排序後請求編號必精準為 <code>[0, 1, 2, 3, 4, 5]</code>，<code>Alice</code> 與 <code>Bob</code> 最終餘額皆為 <code>1,000</code>、總額守恆為 <code>2,000</code>。</p>
+    </details>
+  </section>
+
+  <footer>
+    <p><strong>建議優先閱讀官方來源：</strong><a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">Microsoft Learn：Managed Threading Best Practices</a>（對照 Deadlock 預防、固定加鎖順序、逾時與最小化鎖定範圍）。</p>
+    <p>延伸導覽：<a href="../reference/deadlock-and-integration.html">單元 06 速查表</a> · <a href="../deadlock-and-integration.md">Markdown 講義</a> · <a href="../../05-monitor-and-dotnet-lock/lessons/0001-monitor-and-dotnet-lock.html">回顧單元 05</a></p>
+    <p>對臨界區切分、Deadlock 鎖序、<code>CS1996</code> 或綜合案例重構有任何疑問，隨時回到對話視窗問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

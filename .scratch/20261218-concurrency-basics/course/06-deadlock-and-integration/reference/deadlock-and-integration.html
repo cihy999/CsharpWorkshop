@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Deadlock 防範與並發整合實戰速查</title>
+  <link rel="stylesheet" href="../../assets/course.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">C# CONCURRENCY WORKSHOP / REFERENCE</div>
+    <h1>Deadlock 防範與並發整合實戰速查</h1>
+    <p class="meta">.NET 10 · C# 13+ · 查證日期 2026-12-22</p>
+    <nav>
+      <a href="../lessons/0001-deadlock-and-integration.html#short-critical-section">回到單元 06 課程</a>
+      <a href="../deadlock-and-integration.md">Markdown 講義</a>
+      <a href="../../05-monitor-and-dotnet-lock/reference/monitor-and-dotnet-lock.html">單元 05 速查表</a>
+    </nav>
+  </header>
+
+  <h2>鎖定安全三大守則</h2>
+  <table>
+    <thead>
+      <tr><th>守則</th><th>反例（地雷）</th><th>正確做法</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>臨界區要短</strong></td>
+        <td>把 I/O、網路請求、報表組裝或 <code>Thread.Sleep</code> 包進 <code>lock</code></td>
+        <td>耗時計算／I/O 留在鎖外並行，鎖內只保留共享狀態讀寫</td>
+      </tr>
+      <tr>
+        <td><strong>固定加鎖順序</strong></td>
+        <td>執行緒 1 鎖 <code>A → B</code>、執行緒 2 鎖 <code>B → A</code></td>
+        <td>一律依全域唯一鍵（如 <code>Id</code>）由小到大排序後再依序加鎖</td>
+      </tr>
+      <tr>
+        <td><strong>鎖內不可 <code>await</code></strong></td>
+        <td><code>lock (_lock) { await DoAsync(); }</code>（編譯錯誤 <code>CS1996</code>）</td>
+        <td>將 <code>await</code> 移出鎖外；需跨 <code>await</code> 互斥時改用 <code>SemaphoreSlim</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>固定加鎖順序模板（雙資源轉帳）</h2>
+  <pre><code>public static void OrderedTransfer(BankAccount from, BankAccount to, int amount)
+{
+    if (from.Id == to.Id) return; // 同帳戶防範
+
+    // 全域一致順序：永遠先鎖 Id 較小者，再鎖 Id 較大者
+    BankAccount first  = from.Id &lt; to.Id ? from : to;
+    BankAccount second = from.Id &lt; to.Id ? to   : from;
+
+    lock (first.SyncLock)
+    {
+        lock (second.SyncLock)
+        {
+            if (from.Balance &gt;= amount)
+            {
+                from.WithdrawUnsafe(amount);
+                to.DepositUnsafe(amount);
+            }
+        }
+    }
+}</code></pre>
+
+  <h2>安全逾時偵測（避免測試或服務永久卡死）</h2>
+  <pre><code>if (lockB.TryEnter(TimeSpan.FromMilliseconds(300)))
+{
+    try
+    {
+        // 成功於逾時內取得第二把鎖
+    }
+    finally
+    {
+        lockB.Exit(); // TryEnter 成功後必須於 finally 手動釋放
+    }
+}
+else
+{
+    // 逾時放棄並退回釋放外層鎖，避免永久 Deadlock
+}</code></pre>
+
+  <h2>整門課（單元 01～06）並發修補檢查清單</h2>
+  <table>
+    <thead>
+      <tr><th>檢查項目</th><th>常見症狀</th><th>標準修補</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>迴圈閉包捕獲（01）</strong></td>
+        <td>多任務都印出最後的 <code>i</code>（如全為 <code>6</code>）</td>
+        <td>迴圈內先寫 <code>int copy = i;</code> 再傳進 Lambda</td>
+      </tr>
+      <tr>
+        <td><strong>共享寫入與臨界區（03）</strong></td>
+        <td>計數偏少、一次性領獎／轉帳重複執行</td>
+        <td>將「檢查＋修改」完整包進同一臨界區</td>
+      </tr>
+      <tr>
+        <td><strong>鎖物件選型（04、05）</strong></td>
+        <td>鎖 <code>this</code>／<code>typeof</code>／字串，或把 <code>Lock</code> 轉成 <code>object</code>（<code>CS9216</code>）</td>
+        <td><code>.NET 9+ / .NET 10</code> 用 <code>private readonly Lock _lock = new();</code>；舊版用 <code>private readonly object</code></td>
+      </tr>
+      <tr>
+        <td><strong>效能與 Deadlock（06）</strong></td>
+        <td>全體排隊卡頓、雙向操作永久掛住、<code>CS1996</code></td>
+        <td>縮短臨界區、固定 <code>Id</code> 加鎖順序、<code>await</code> 移出鎖外或改用 <code>SemaphoreSlim</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 id="glossary">用語</h2>
+  <table>
+    <thead>
+      <tr><th>名稱</th><th>本課含義</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Deadlock（死結）</strong></td><td>兩條以上執行緒互相持有對方正在等待的鎖，形成循環等待而永遠無法繼續推進。</td></tr>
+      <tr><td><strong>固定加鎖順序</strong></td><td>所有程式路徑對多把鎖皆遵守同一全域順序（如依 <code>Id</code> 由小到大），破壞循環等待條件。</td></tr>
+      <tr><td><strong>執行緒親和性（Thread Affinity）</strong></td><td><code>Monitor</code> 與 <code>System.Threading.Lock</code> 要求必須由當初取得鎖的同一條實體執行緒釋放鎖。</td></tr>
+      <tr><td><strong><code>CS1996</code></strong></td><td>C# 編譯錯誤：不可在 <code>lock</code> 陳述式主體內使用 <code>await</code>；需跨 <code>await</code> 協調時應改用 <code>SemaphoreSlim</code>。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>常見誤區</h2>
+  <ul>
+    <li><strong>以為只要每段程式都加 <code>lock</code> 就絕對安全</strong>：若跨資源以不同順序巢狀加鎖，資料雖不會損壞，但可能直接 Deadlock 永久卡死。</li>
+    <li><strong>以為 <code>Thread.Sleep</code> 可以解決 Deadlock</strong>：延遲只能暫時改變交錯機率，無法消除循環等待；必須靠固定加鎖順序或減少同時持鎖數量根治。</li>
+    <li><strong>把 <code>lock</code> 換成 <code>System.Threading.Lock</code> 就能在裡面 <code>await</code></strong>：不行！<code>System.Threading.Lock</code> 同樣具執行緒親和性且禁止跨 <code>await</code>，<code>lock (_lock)</code> 內寫 <code>await</code> 依然是 <code>CS1996</code>。</li>
+  </ul>
+
+  <footer>
+    <p>官方來源：
+      <a href="https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices">Managed Threading Best Practices</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock">The lock statement</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/async-await-errors">CS1996 Async/Await Errors</a> ·
+      <a href="https://learn.microsoft.com/en-us/dotnet/api/system.threading.lock?view=net-10.0">System.Threading.Lock (.NET 10)</a>
+    </p>
+    <p><a href="../lessons/0001-deadlock-and-integration.html#change">回到綜合修改練習</a>。有疑問時，隨時回聊天問講師。</p>
+  </footer>
+</main>
+</body>
+</html>

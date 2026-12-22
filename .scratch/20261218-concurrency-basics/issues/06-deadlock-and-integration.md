@@ -1,6 +1,6 @@
 # 06: 怎麼避免鎖越寫越卡或 Deadlock？如何完整修正並發案例？
 
-Status: ready-for-agent
+Status: claimed
 Category: enhancement
 
 **What to build:** 完成單元 06（整合實戰）的教材、示範、互動短課程與速查頁，涵蓋臨界區設計原則、可安全退出的雙鎖 Deadlock 示範與固定加鎖順序解法、鎖內不可 `await` 的原因預告，並以綜合案例串聯整門課（迴圈捕獲變數＋共享狀態鎖定保護）。
@@ -54,3 +54,8 @@ Blocked by: 01, 04, 05
 ## Comments
 
 - 2026-12-18：依已確認的 [map.md](../map.md) 與 [spec.md](../spec.md) 建立，狀態 `ready-for-agent`。
+- 2026-12-22：認領並完成單元 06 備課（狀態維持 `claimed`，尚未執行最後驗收結案）。
+  - 已擴充共用 `net10.0` Console 專案 `course/sample/ConcurrencyBasicsTutorial/`（新增 `DeadlockAndIntegration.cs`，更新 `Program.cs` 與 `README.md` 支援 `06` 與 `06-answer`），並於 `course/06-deadlock-and-integration/` 建立單元 06 教材（`deadlock-and-integration.md`、`lessons/0001-deadlock-and-integration.html`、`reference/deadlock-and-integration.html`、`MISSION.md`、`NOTES.md`、`RESOURCES.md`），沿用 `course/assets/`。
+  - **建置與程式執行檢查（通過）**：`dotnet build` 0 警告 0 錯誤；已從 repo 根目錄與專案目錄實測預設入口、`06` 與 `06-answer`。實測示範 1（1A 鎖內 60 ms 準備約 `263 ms` vs 1B 移出鎖外約 `67 ms`，完成數皆為 `4`）；示範 2A 相反鎖序於 `300 ms` 逾時安全退出（`taskAB 逾時=True`、`taskBA 逾時=True`），示範 2B 依帳戶 `Id` 由小到大加鎖雙向轉帳全部完成且餘額精準為 `A=950`、`B=1,050`、總額 `2,000`；示範 3A（Before）重現編號全為 `6` 與多條執行緒同時通過 `!IsClaimed` 重複發放，3B（`object` 鎖）與 3C（`.NET 10` `Lock`）排序後編號皆為 `[0, 1, 2, 3, 4, 5]`、發放 `1` 次、餘額 `500`、`IsClaimed=True`；`06-answer` 驗證 6 筆雙向轉帳無 Deadlock 完成（`CompletedTransfers = 6`）、編號 `[0, 1, 2, 3, 4, 5]`、`Alice=1,000`、`Bob=1,000`、總額 `2,000`。
+  - **互動邏輯與本機連結檢查（通過）**：Node.js 驗證 `lessons/0001-deadlock-and-integration.html` 全數 4 組測驗表單（3 組單選正誤／未作答＋1 組 `C D A L` 綜合地雷診斷填空，含空白／逗號／頓號／換行與大小寫容錯，共 20 項互動斷言）；檢查 7 份 HTML／Markdown 共 23 處本機連結與錨點全數有效；`teach/SKILL.md` 指紋已核對並記入 `NOTES.md`。
+  - **未執行項目**：本輪未在實際瀏覽器開啟 HTML 進行視覺排版與手動點擊檢查（待學生上課／最後驗收時確認）。本單元維持暫存教材，未加入根目錄 `README.md` 正式索引。
